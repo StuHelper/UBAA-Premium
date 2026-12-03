@@ -25,9 +25,10 @@ if [[ ${1:-} == --keyring-session ]]; then
     --dart-define=UBAA_SECURE_STORAGE_AVAILABLE=true \
     --dart-define=UBAA_SYNTHETIC_SECRET_SERVICE=true
 fi
-# A runner workspace with a long repository name can exceed Linux's 107-byte
-# filesystem socket path limit before the keyring daemon appends /runtime/keyring/control.
-storage_test_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ubaa-keyring.XXXXXX")
+test_tmp=${UBAA_TEST_TMP:-${RUNNER_TEMP:-"$repo_root/target/test_tmp"}}/linux_secure_storage
+mkdir -p "$test_tmp"
+test_tmp=$(cd "$test_tmp" && pwd)
+storage_test_dir=$(mktemp -d "$test_tmp/run_XXXXXX")
 export UBAA_SYNTHETIC_SECRET_SERVICE_ROOT="$storage_test_dir"
 trap 'rm -rf -- "$storage_test_dir"' EXIT
 export XDG_DATA_HOME="$storage_test_dir/data"

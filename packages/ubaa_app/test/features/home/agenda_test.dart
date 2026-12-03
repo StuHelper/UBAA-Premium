@@ -46,6 +46,23 @@ void main() {
     expect(api.handle.calls, 1);
     expect(api.calls, 2);
   });
+  test('首页投影包含近期未完成的自建日程，并可识别完成事项', () async {
+    api.handle.activation.complete();
+    api.handle.localEntries = [_localEntry(), _localEntry(completed: true)];
+    final backend = BridgeAgendaBackend(
+      BridgeContext(_Client(), configDirectory: '/synthetic'),
+    );
+    await backend.openAccount(alias);
+
+    final result = await backend.projectHomeTodos(request(account: alias));
+
+    expect(result.todos.map((item) => item.title), ['自建复习']);
+    expect(result.todos.single.feature, FeatureId.schedule);
+    expect(result.todos.single.local, isTrue);
+    expect(result.todos.single.navigation, isNull);
+    expect(result.todos.single.color, '#336699');
+    expect(result.todos.single.withoutSigninAction().color, '#336699');
+  });
   test('日程覆盖损坏单独报告，缓存写入失败仍交付已取得学校结果', () async {
     api.handle.activation.complete();
     final backend = BridgeAgendaBackend(
@@ -202,7 +219,7 @@ void main() {
     );
     expect(values.exam.single.term, 'resolved-term');
   });
-  test('无缓存签到读取跨校园午夜时拒绝结果，不能恢复昨日动作', () async {
+  test('无缓存上课读取跨校园午夜时拒绝结果，不能恢复昨日动作', () async {
     final times = [
       DateTime.parse('2026-03-24T15:59:59Z'),
       DateTime.parse('2026-03-24T16:00:00Z'),
@@ -223,7 +240,7 @@ void main() {
       ),
     );
   });
-  test('签到输入保留观察日期，陈旧与离线不能获得 fresh 标签', () {
+  test('上课输入保留观察日期，陈旧与离线不能获得 fresh 标签', () {
     final input = bridgeHomeAgendaInputs(
       request(
         sources: {
@@ -233,7 +250,7 @@ void main() {
             updatedAt: DateTime.parse('2026-03-23T15:00:00Z'),
             details: const [
               FeatureDetail(
-                title: '合成签到',
+                title: '合成上课',
                 presentation: SigninPresentation(
                   courseId: 'course',
                   classBeginTime: '12:00',
@@ -280,6 +297,7 @@ class _Handle implements BridgeAgendaStore {
   final activation = Completer<void>();
   int calls = 0;
   bool failure = false;
+  List<BridgeAgendaEntry> localEntries = const [];
   @override
   Future<void> activate() => activation.future;
   @override
@@ -294,7 +312,48 @@ class _Handle implements BridgeAgendaStore {
   }
 
   @override
+  Future<BridgeAgendaQueryResult> queryLocal({
+    required BridgeAgendaQuery query,
+  }) async => BridgeAgendaQueryResult(entries: localEntries, sources: const []);
+
+  @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+BridgeAgendaEntry _localEntry({bool completed = false}) {
+  final start = BridgeAgendaTime(
+    rfc3339: '2026-03-25T18:00:00+08:00',
+    timezone: 'Asia/Shanghai',
+  );
+  final end = BridgeAgendaTime(
+    rfc3339: '2026-03-25T19:00:00+08:00',
+    timezone: 'Asia/Shanghai',
+  );
+  return BridgeAgendaEntry(
+    local: BridgeAgendaOccurrence(
+      itemId: 'local-id',
+      recurrenceId: start.rfc3339,
+      content: BridgeAgendaContent(
+        kind: BridgeAgendaKind.event,
+        title: '自建复习',
+        color: '#336699',
+        start: start,
+        end: end,
+        allDay: false,
+      ),
+      completedAt: completed ? end : null,
+      overridden: false,
+    ),
+    timing: BridgeAgendaTiming(
+      kind: BridgeAgendaTimingKind.period,
+      start: start,
+      end: end,
+    ),
+    sortTime: start,
+    soon: true,
+    completed: completed,
+    hidden: false,
+  );
 }
 
 class _Client implements BridgeClient {

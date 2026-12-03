@@ -1,12 +1,15 @@
 use super::{ReqwestTransport, collect_response_body, transport_error};
 use crate::error::{Result, UbaaError};
 use crate::ports::{HttpFileRange, HttpMethod, HttpRequest, HttpResponse, HttpTransferObserver};
+use futures_util::StreamExt as _;
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
+#[track_caller]
 fn local() -> UbaaError {
     UbaaError::invalid_input("本机传输文件不可读写或内容已变化")
 }
+#[track_caller]
 fn rejected() -> UbaaError {
     UbaaError::upstream_changed("对象传输未取得可接受的完整响应")
 }
@@ -67,9 +70,18 @@ impl ReqwestTransport {
                     Ok(Some((bytes, (file, remaining - size as u64, observer))))
                 },
             );
+            let (wire_length, body) = if let Some((prefix, suffix)) = source.framing {
+                let wire_length = length + prefix.len() as u64 + suffix.len() as u64;
+                let framed = futures_util::stream::iter([Ok(prefix)])
+                    .chain(stream)
+                    .chain(futures_util::stream::iter([Ok(suffix)]));
+                (wire_length, reqwest::Body::wrap_stream(framed))
+            } else {
+                (length, reqwest::Body::wrap_stream(stream))
+            };
             builder = builder
-                .header(reqwest::header::CONTENT_LENGTH, length)
-                .body(reqwest::Body::wrap_stream(stream));
+                .header(reqwest::header::CONTENT_LENGTH, wire_length)
+                .body(body);
         } else {
             builder = builder.body(request.body);
         }
@@ -122,7 +134,7 @@ impl ReqwestTransport {
                 file.write_all(block).await.map_err(|_| local())?;
                 written = written
                     .checked_add(block.len() as u64)
-                    .ok_or_else(rejected)?;
+                    .ok_or_else(|| rejected())?;
                 observer.advance(block.len() as u64);
             }
         }

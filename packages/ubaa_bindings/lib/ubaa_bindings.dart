@@ -51,6 +51,7 @@ export 'src/rust/api/sensitive.dart';
 export 'src/rust/api/initialization.dart';
 
 export 'src/rust/api/ihome.dart';
+export 'src/rust/api/health_cloud.dart';
 export 'src/rust/api/campus.dart';
 
 export 'src/rust/api/agenda.dart';
@@ -66,5 +67,7 @@ export 'src/rust/api/command.dart';
 export 'src/rust/api/command/output.dart';
 
 export 'src/rust/api/read/graduate.dart';
+export 'src/rust/api/read/spoc_files.dart';
+export 'src/rust/api/write/spoc.dart';
 
 export 'src/rust/api/finance.dart';

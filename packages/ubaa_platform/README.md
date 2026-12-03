@@ -46,7 +46,7 @@ typed 的 `YgdkPhotoInput`，不向业务层暴露文件路径；`UnavailablePho
 默认使用 `UnavailablePermissionGateway`，因此不会在无权限时调用 picker。桌面文件选择器
 可将包装器的 `permission` 显式设为 `PlatformPermission.files`。各平台的设备权限需要单独验收。
 
-博雅签到需要调用方坐标时，宿主通过 `PermissionedLocationProvider` 先申请
+博雅上课需要调用方坐标时，宿主通过 `PermissionedLocationProvider` 先申请
 `foregroundLocation`，再读取一次 `PlatformLocation`；不需要坐标的 action 不会触发权限
 申请。`MethodChannelLocationProvider` 只接受 `location.capability` 与 `location.current` 两个
 typed 方法，并只读取有限且位于合法范围内的 `lat`、`lng`。插件异常、畸形返回、额外路径
@@ -65,6 +65,10 @@ MethodChannel 定义 Dart/原生的稳定边界；各能力是否完成以对应
 
 来源和验证边界见[桌面选图对照](../../docs/protocol/parity/host-platform.md)。本机测试不能替代Windows/Linux原生窗口验收。
 
+
+## 保存 PNG 图片
+
+`GalleryImageSaver` 保存调用方生成的 PNG。iOS 和 Android 使用 `gal` 3.0.1（BSD-3-Clause，无额外运行时依赖），只向系统照片库添加图片，不请求读取相册。macOS、Windows 和 Linux 复用 `file_selector` 另存为 PNG；取消返回 `cancelled`。OHOS 使用宿主原生通道打开系统相册确认弹窗。用户同意后写入系统授予的目标，用户取消时返回 `cancelled`。保存失败返回稳定的错误分类。
 
 ## 日历文件保存
 

@@ -1,3 +1,4 @@
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -54,7 +55,7 @@ void main() {
     ]);
 
     expect(find.widgetWithText(AppBar, '课程详情'), findsOneWidget);
-    expect(find.text('签到信息'), findsNothing);
+    expect(find.text('上课信息'), findsNothing);
     await tapVisible(tester, find.byTooltip('返回'));
     expect(find.widgetWithText(Card, '合成已选课 1'), findsNothing);
     expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
@@ -95,6 +96,7 @@ Future<BoyaBackend> _open(WidgetTester tester, {bool chosen = true}) async {
   final backend = BoyaBackend();
   await tester.pumpWidget(
     UbaaFlutterApp(
+      preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
       initialDestination: UiDestination.study,

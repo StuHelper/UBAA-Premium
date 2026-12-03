@@ -1,11 +1,4 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'dart:ui' show Color;
-
-Color? agendaColor(String? value) {
-  if (value == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value))
-    return null;
-  return Color(0xFF000000 | int.parse(value.substring(1), radix: 16));
-}
 
 DateTime campusDate(DateTime value) =>
     value.toUtc().add(const Duration(hours: 8));
@@ -39,7 +32,7 @@ String agendaSource(AgendaEntry e) => e.local != null
         AgendaFeature.bykc => '博雅',
         AgendaFeature.spoc => 'SPOC作业',
         AgendaFeature.judge => '希冀作业',
-        AgendaFeature.signin => '签到',
+        AgendaFeature.signin => '每日课程',
         AgendaFeature.cgyy => '研讨室',
         AgendaFeature.ygdk => '阳光打卡',
       };

@@ -239,6 +239,7 @@ final class CommandRuntime {
           BridgeSharedAccount.capture(
             directory: revoked.directory,
             generation: BigInt.from(revoked.generation),
+            retainSession: revoked.snapshot.state.canRestore,
           ),
         );
         final attempt = await _wait(
@@ -545,6 +546,7 @@ final class CommandRuntime {
 
 RecoveryTarget _target(BridgeRecoveryFeature value) => switch (value) {
   BridgeRecoveryFeature.libBook => RecoveryTarget.libbook,
+  BridgeRecoveryFeature.library_ => RecoveryTarget.library,
   _ => RecoveryTarget.values.byName(value.name),
 };
 BridgeCommandFailure _recoveryFailure(
@@ -613,6 +615,7 @@ final class _CommandBackend
     final captured = await BridgeSharedAccount.capture(
       directory: value.directory,
       generation: BigInt.from(value.generation),
+      retainSession: value.snapshot.state.canRestore,
     );
     if (closed) throw const RecoveryInterrupted(RecoveryStopReason.closed);
     if (_client != null) await _client!.bindSharedAccount(scope: captured);

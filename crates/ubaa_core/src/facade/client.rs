@@ -12,9 +12,11 @@ use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, InitializationFailure, Result, UbaaError};
 use crate::ports::{HttpTransport, ReqwestTransport};
 use crate::runtime::ClientRuntime;
+use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
 
 pub struct UbaaClient {
+    pub(super) raw_diagnostics: super::RawDiagnostics,
     pub(super) network: super::ClientNetworkControl,
     pub(super) read_recovery_batch: super::required_recovery::ReadRecoveryBatch,
     pub(super) domain_routes: Arc<std::sync::Mutex<super::routing::domains::DomainRoutes>>,
@@ -29,12 +31,33 @@ pub struct UbaaClient {
     pub(super) direct_auth: AuthWorkflow,
     pub(super) webvpn_auth: AuthWorkflow,
     pub(super) sessions: DualSessionCoordinator,
+    pub(super) session_conflict_seen: bool,
+    pub(super) business_sessions: Arc<crate::session::business_cache::BusinessSessionCache>,
     pub(super) interactive: super::interactive_auth::state::InteractiveAuthState,
     pub(super) bhpan: Box<super::bhpan::state::BhpanState>,
     pub(super) cloud_print: Option<Box<ClientRuntime>>,
 }
 
 impl UbaaClient {
+    /// 是否存在可尝试恢复的本机会话。不验证会话，也不访问网络。
+    #[must_use]
+    pub fn has_saved_session(&self) -> bool {
+        self.direct_runtime.has_local_session() || self.webvpn_runtime.has_local_session()
+    }
+
+    #[cfg(all(test, feature = "test-contract"))]
+    pub(crate) fn business_cache_for_test(
+        &self,
+    ) -> Arc<crate::session::business_cache::BusinessSessionCache> {
+        Arc::clone(&self.business_sessions)
+    }
+
+    /// 返回仅供用户主动导出的原始响应缓冲。
+    #[must_use]
+    pub fn raw_diagnostics(&self) -> super::RawDiagnostics {
+        self.raw_diagnostics.clone()
+    }
+
     /// 网络检测和只读取消不占用业务客户端锁。
     #[must_use]
     pub fn network_control(&self) -> super::ClientNetworkControl {
@@ -82,7 +105,10 @@ impl UbaaClient {
                 "客户端没有持久配置目录",
             )
         })?;
-        let mut reopened = Self::open(directory)?;
+        let mut reopened = Self::open_with_diagnostics(directory, self.raw_diagnostics.clone())?;
+        reopened
+            .business_sessions
+            .inherit_revocation_failure(&self.business_sessions);
         reopened.probe = self.probe.clone();
         reopened.network = self.network.clone();
         reopened.direct_runtime.consumer_closed = self.direct_runtime.consumer_closed.clone();
@@ -102,7 +128,13 @@ impl UbaaClient {
     ///
     /// 路线配置、HTTP 传输、会话存储或任一路线运行时无法初始化时返回错误。
     pub fn open(config_dir: impl AsRef<Path>) -> Result<Self> {
-        let config_dir = config_dir.as_ref();
+        Self::open_with_diagnostics(config_dir.as_ref(), super::RawDiagnostics::default())
+    }
+
+    fn open_with_diagnostics(
+        config_dir: &Path,
+        diagnostics: super::RawDiagnostics,
+    ) -> Result<Self> {
         let config = RouteConfig::load(config_dir).map_err(|error| {
             error.with_initialization_failure(InitializationFailure::Configuration)
         })?;
@@ -119,6 +151,7 @@ impl UbaaClient {
             })?,
             config,
             SystemGatewayProbe,
+            diagnostics,
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
         client.config_dir = Some(config_dir.to_path_buf());
@@ -150,6 +183,7 @@ impl UbaaClient {
             store,
             RouteConfig::default(),
             SystemGatewayProbe,
+            super::RawDiagnostics::default(),
         )
     }
 
@@ -172,7 +206,14 @@ impl UbaaClient {
         TWebVpn: HttpTransport + 'static,
         P: GatewayProbe + 'static,
     {
-        Self::build_with_routing(direct_transport, webvpn_transport, store, config, probe)
+        Self::build_with_routing(
+            direct_transport,
+            webvpn_transport,
+            store,
+            config,
+            probe,
+            super::RawDiagnostics::default(),
+        )
     }
 
     /// 使用可注入传输、路由输入与探测缓存 TTL 构造测试客户端。
@@ -201,6 +242,7 @@ impl UbaaClient {
             store,
             config,
             CachingGatewayProbe::new(Box::new(probe), probe_ttl),
+            super::RawDiagnostics::default(),
         )
     }
 
@@ -210,6 +252,7 @@ impl UbaaClient {
         store: FileSessionStore,
         config: RouteConfig,
         probe: P,
+        diagnostics: super::RawDiagnostics,
     ) -> Result<Self>
     where
         TDirect: HttpTransport + 'static,
@@ -222,6 +265,7 @@ impl UbaaClient {
             store,
             config,
             CachingGatewayProbe::with_default_ttl(Box::new(probe)),
+            diagnostics,
         )
     }
 
@@ -231,16 +275,19 @@ impl UbaaClient {
         store: FileSessionStore,
         config: RouteConfig,
         probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
+        diagnostics: super::RawDiagnostics,
     ) -> Result<Self>
     where
         TDirect: HttpTransport + 'static,
         TWebVpn: HttpTransport + 'static,
     {
-        let sessions = DualSessionCoordinator::new(store)?;
-        let direct_store = sessions.route_store(ConnectionMode::Direct);
-        let webvpn_store = sessions.route_store(ConnectionMode::WebVpn);
+        let business_sessions = Arc::new(
+            crate::session::business_cache::BusinessSessionCache::new(&store),
+        );
+        let sessions = DualSessionCoordinator::new(store)?.with_business_cache(&business_sessions);
         let probe = Arc::new(probe);
-        Ok(Self {
+        let mut client = Self {
+            raw_diagnostics: diagnostics.clone(),
             network: super::ClientNetworkControl::new(probe.clone()),
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
             domain_routes: Arc::default(),
@@ -250,23 +297,36 @@ impl UbaaClient {
             route_generation: 0,
             config,
             probe,
-            direct_runtime: ClientRuntime::new(
+            direct_runtime: ClientRuntime::new_coordinated(
                 ConnectionMode::Direct,
-                direct_transport,
-                direct_store,
+                crate::ports::diagnostics::RecordingTransport {
+                    inner: direct_transport,
+                    diagnostics: diagnostics.clone(),
+                    route: ConnectionMode::Direct,
+                },
+                &sessions,
             )?,
-            webvpn_runtime: ClientRuntime::new(
+            webvpn_runtime: ClientRuntime::new_coordinated(
                 ConnectionMode::WebVpn,
-                webvpn_transport,
-                webvpn_store,
+                crate::ports::diagnostics::RecordingTransport {
+                    inner: webvpn_transport,
+                    diagnostics,
+                    route: ConnectionMode::WebVpn,
+                },
+                &sessions,
             )?,
             direct_auth: AuthWorkflow::default(),
             webvpn_auth: AuthWorkflow::default(),
             sessions,
+            session_conflict_seen: false,
+            business_sessions,
             interactive: super::interactive_auth::state::InteractiveAuthState::default(),
             bhpan: Box::default(),
             cloud_print: None,
-        })
+        };
+        client.direct_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
+        client.webvpn_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
+        Ok(client)
     }
 
     /// 返回当前客户端拥有的路线槽位。
@@ -298,6 +358,7 @@ impl UbaaClient {
         };
         let mut replacement = self.config.clone();
         replacement.replace_default_policy(policy);
+        let policy_changed = !self.config.has_same_effective_routes(&replacement);
         let generation = self.route_generation.checked_add(1).ok_or_else(|| {
             UbaaError::new(
                 ErrorCode::InternalError,
@@ -311,6 +372,14 @@ impl UbaaClient {
         *self.bhpan = super::bhpan::state::BhpanState::default();
         self.cloud_print = None;
         self.config = replacement;
+        if policy_changed
+            && self
+                .business_sessions
+                .invalidate(Invalidation::RevokeAll)
+                .is_err()
+        {
+            tracing::warn!("全量撤销业务会话缓存失败");
+        }
         self.clear_interactive_context();
         Ok(())
     }

@@ -33,6 +33,7 @@ pub(super) use mappers::{
     map_signin_classes, map_spoc_assignments, map_spoc_detail, map_ygdk_overview, map_ygdk_summary,
 };
 mod methods;
+pub mod spoc_files;
 mod write_readback;
 
 use super::client::BridgeRouteDecision;
@@ -165,6 +166,12 @@ pub struct BridgeSigninClass {
     pub signin_target: Option<String>,
 }
 
+#[derive(Clone, Debug)]
+pub struct BridgeSigninQr {
+    pub content: String,
+    pub timestamp: i64,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum BridgeSpocSubmissionStatus {
     Submitted,
@@ -192,6 +199,16 @@ pub struct BridgeSpocAssignments {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeSpocAssignmentDetail {
+    pub submit_action: Option<spoc_files::BridgeSpocSubmitAction>,
+    pub submit_unavailable_reason: Option<String>,
+    pub attachment: Option<spoc_files::BridgeSpocAttachment>,
+    pub submitted_file: Option<spoc_files::BridgeSpocSubmittedFile>,
+    pub submit_modes: Vec<String>,
+    pub allowed_extensions: Vec<String>,
+    pub submission_count: Option<u32>,
+    pub max_submissions: Option<u32>,
+    pub is_group_assignment: bool,
+    pub late_submission_deadline: Option<String>,
     pub assignment_id: String,
     pub course_id: String,
     pub course_name: String,
@@ -735,6 +752,7 @@ routed!(BridgeRoutedExamArrangement, BridgeExamArrangement);
 routed!(BridgeRoutedGrades, BridgeGradeData);
 routed!(BridgeRoutedClassroomQuery, BridgeClassroomQuery);
 routed!(BridgeRoutedSigninClasses, Vec<BridgeSigninClass>);
+routed!(BridgeRoutedSigninQr, BridgeSigninQr);
 routed!(BridgeRoutedSpocAssignments, BridgeSpocAssignments);
 routed!(BridgeRoutedSpocAssignmentDetail, BridgeSpocAssignmentDetail);
 routed!(
@@ -792,6 +810,11 @@ pub struct BridgePinnedBykcChosen {
 #[derive(Clone, Debug)]
 pub struct BridgePinnedLibbookBookings {
     pub data: BridgeLibBookBookingsPage,
+    pub pinned_route: super::client::BridgeConnectionMode,
+}
+#[derive(Clone, Debug)]
+pub struct BridgePinnedLibraryLoans {
+    pub data: crate::api::campus::BridgeLibraryLoans,
     pub pinned_route: super::client::BridgeConnectionMode,
 }
 #[derive(Clone, Debug)]

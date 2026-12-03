@@ -29,6 +29,7 @@ pub use operation_control::with_operation_control;
 mod shared_account;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
 mod diagnostic;
+pub use crate::ports::diagnostics::RawDiagnostics;
 mod judge_refresh;
 mod judge_scan;
 #[path = "client/readonly.rs"]
@@ -55,8 +56,11 @@ pub use judge_scan::{
 };
 pub(super) use offline::begin_refresh;
 pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
+#[path = "read/health_cloud.rs"]
+mod health_cloud;
 #[path = "read/ihome.rs"]
 mod ihome;
+pub use crate::domain::{HealthCloudEvent, HealthCloudPage, HealthCloudReport, HealthCloudYear};
 mod interactive_auth;
 mod read;
 pub use crate::domain::{
@@ -75,7 +79,9 @@ mod write;
 
 pub use crate::domain::CgyyLockDisplay;
 pub use crate::domain::{
-    CampusAmount, CampusMetric, CampusMetrics, NetworkProductUsage, NetworkUsage, PortalProfile,
+    CampusAmount, CampusMetric, CampusMetrics, LibraryLoan, LibraryLoanRenewRequest,
+    LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, NetworkProductUsage, NetworkUsage,
+    PortalProfile,
 };
 pub use crate::domain::{
     CaptchaAnswer, CaptchaChallenge, CaptchaFrame, InteractiveLoginCancellation,
@@ -110,8 +116,10 @@ pub use crate::domain::{
     LibBookLibrary, LibBookReservePreflight, LibBookReserveRequest, LibBookReserveResult,
     LibBookSeat, LibBookStorey, LibBookTimeSlot, LoginInput, LoginOutcome, LoginReadiness,
     ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError, SecretValue,
-    SectionTime, SigninActionResult, SigninClass, SpocAssignmentDetail, SpocAssignmentSummary,
-    SpocAssignments, SpocAssignmentsDiagnostics, SpocSubmissionStatus, Term, TodayClass,
+    SectionTime, SigninActionResult, SigninClass, SigninQr, SpocAssignmentDetail,
+    SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics, SpocAttachment, SpocCourse,
+    SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget, SpocSubmissionStatus,
+    SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary, SpocSubmittedFile, Term, TodayClass,
     UserInfoResponse, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
     YgdkClockinSubmitResult, YgdkItem, YgdkOverview, YgdkPhotoUpload, YgdkRecord, YgdkRecordsPage,
     YgdkSubmitPreflight, YgdkSubmitTarget, YgdkTermSummary,
@@ -119,6 +127,7 @@ pub use crate::domain::{
 pub use crate::error::{
     ErrorCode, ErrorDiagnostic, ErrorKind, InitializationFailure, Result, UbaaError,
 };
+pub use crate::features::spoc::submit::SpocPreparedSubmission;
 
 // 这些类型是宿主可见的安全路线诊断投影；其余 connection 实现仍属于 Core 内部。
 pub use crate::connection::control::{ClientNetworkChange, ClientNetworkControl};

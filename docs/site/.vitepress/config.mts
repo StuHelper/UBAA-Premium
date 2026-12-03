@@ -9,6 +9,7 @@ export default defineConfig({
   description: siteDescription,
   lang: 'zh-CN',
   base,
+  outDir: '../../dist/docs_site',
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: `${base}favicon.png` }],
     ['meta', { name: 'theme-color', content: '#1976d2' }],
@@ -50,6 +51,7 @@ export default defineConfig({
       { text: '开始使用', link: '/guide/start', activeMatch: '^/guide/' },
       { text: '功能', link: '/features/', activeMatch: '^/features/' },
       { text: '帮助', link: '/tech/troubleshooting', activeMatch: '^/tech/' },
+      { text: '留言与建议', link: '/#community' },
       {
         text: '动态',
         activeMatch: '^/(changelog|announcements)/',
@@ -84,7 +86,7 @@ export default defineConfig({
         items: [
           { text: '日程与待办', link: '/features/agenda' },
           { text: '课表与考试', link: '/features/schedule-and-exam' },
-          { text: '课堂签到', link: '/features/signin' },
+          { text: '每日课程', link: '/features/daily-courses' },
           { text: 'SPOC 作业', link: '/features/spoc' },
           { text: '希冀作业', link: '/features/judge' },
           { text: '博雅课程', link: '/features/bykc' },
@@ -109,6 +111,7 @@ export default defineConfig({
         text: '帮助',
         items: [
           { text: '常见问题', link: '/tech/troubleshooting' },
+          { text: '留言与建议', link: '/#community' },
           { text: '设置说明', link: '/tech/configuration' },
           { text: '数据与隐私说明', link: '/tech/data-and-privacy' },
           { text: '隐私政策', link: '/tech/privacy-policy' },

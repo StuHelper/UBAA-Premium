@@ -1,7 +1,6 @@
 import '../../shared/refresh.dart' show RefreshViewport;
 import 'package:ubaa_ui/src/theme.dart';
 import 'dart:async';
-import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart' show setEquals;
 import '../../shared/infinite_scroll.dart';
 import 'package:flutter/material.dart';
@@ -37,6 +36,7 @@ import '../../features/coursework/assignment_content.dart'
         AssignmentContent,
         uiAssignmentSearchValues,
         uiSupportsAssignmentContent;
+import '../../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
 import '../../features/coursework/course_participation.dart'
     show CourseParticipationContent, uiSupportsParticipationContent;
 import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
@@ -50,7 +50,8 @@ import '../../write/cgyy/form.dart'
 import '../../write/ygdk/draft.dart' show YgdkFormContext;
 import '../../write/ygdk/form.dart' show uiCollectYgdkForm;
 import '../../shared/loading.dart' show LoadingGlyph;
-import '../../shared/when.dart' show uiShortDateTime, uiShortRange;
+import '../../shared/when.dart'
+    show uiCampusNow, uiParseCampusTime, uiShortDateTime, uiShortRange;
 import '../tag.dart';
 
 part 'assignments.dart';
@@ -93,9 +94,13 @@ class FeatureDetailList extends StatefulWidget {
     this.query,
     this.onQuery,
     this.onNavigate,
+    this.filesAccess,
     this.onBykcWrite,
     this.onBykcSignWrite,
     this.onSigninWrite,
+    this.onFetchSigninQr,
+    this.onSaveSigninQr,
+    this.onCheckSigninStatus,
     this.onCgyyCancelWrite,
     this.onLibbookReserveWrite,
     this.onLibbookCancelWrite,
@@ -104,6 +109,8 @@ class FeatureDetailList extends StatefulWidget {
     this.ygdkFormContext,
     this.onEvaluationWrite,
     this.onYgdkSubmitWrite,
+    this.onSpocSubmitWrite,
+    this.pickSpocSubmitFile,
     this.onPickYgdkPhoto,
     this.onCaptureYgdkPhoto,
   });
@@ -131,10 +138,14 @@ class FeatureDetailList extends StatefulWidget {
   final FeatureQuery? query;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
+  final SpocFilesAccess? filesAccess;
   final Future<void> Function(WriteOperation operation, int courseId)?
   onBykcWrite;
   final BykcSignStarter? onBykcSignWrite;
   final SigninStarter? onSigninWrite;
+  final SigninCourseQrFetcher? onFetchSigninQr;
+  final SigninQrImageSaver? onSaveSigninQr;
+  final SigninStatusChecker? onCheckSigninStatus;
   final CgyyCancelStarter? onCgyyCancelWrite;
   final LibbookReserveStarter? onLibbookReserveWrite;
   final LibbookCancelStarter? onLibbookCancelWrite;
@@ -143,6 +154,8 @@ class FeatureDetailList extends StatefulWidget {
   final YgdkFormContext? ygdkFormContext;
   final EvaluationSubmitStarter? onEvaluationWrite;
   final YgdkSubmitStarter? onYgdkSubmitWrite;
+  final SpocSubmitStarter? onSpocSubmitWrite;
+  final SpocSubmitFilePicker? pickSpocSubmitFile;
   final YgdkPhotoPicker? onPickYgdkPhoto;
   final YgdkPhotoPicker? onCaptureYgdkPhoto;
 
@@ -152,7 +165,7 @@ class FeatureDetailList extends StatefulWidget {
 
 class _FeatureDetailListState extends State<FeatureDetailList> {
   Timer? _bykcTimer;
-  DateTime _bykcCheckedAt = clock.now();
+  DateTime _bykcCheckedAt = uiCampusNow();
   bool _bykcRefreshing = false;
 
   @override
@@ -161,8 +174,14 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
     _syncBykcTimer();
   }
 
+  // 已选详情与已选列表都按签到时间边界重新读取，资格始终由 Core 在线判定。
+  bool get _watchesBykcSignTime =>
+      widget.feature == FeatureId.bykc &&
+      (widget.isBykcChosenDetail ||
+          widget.query?.view == FeatureQueryView.bykcChosenCourses);
+
   void _syncBykcTimer() {
-    if (!widget.isBykcChosenDetail || widget.onQuery == null) {
+    if (!_watchesBykcSignTime || widget.onQuery == null) {
       _bykcTimer?.cancel();
       _bykcTimer = null;
       return;
@@ -173,13 +192,14 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
   }
 
   Future<void> _refreshBykcTimeBoundary() async {
-    if (!widget.isBykcChosenDetail ||
+    if (!_watchesBykcSignTime ||
         !widget.writesEnabled ||
         widget.onQuery == null ||
         _bykcRefreshing ||
         !TickerMode.of(context))
       return;
-    final now = clock.now();
+    // 上游签到时间是北京时间文本，与校园墙上时间比较，不随设备时区偏移。
+    final now = uiCampusNow();
     final previous = _bykcCheckedAt;
     _bykcCheckedAt = now;
     for (final detail in widget.details) {
@@ -189,7 +209,7 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         ))
           continue;
         bool crossed(String? raw, bool end) {
-          final date = DateTime.tryParse(raw ?? '');
+          final date = uiParseCampusTime(raw);
           if (date == null) return false;
           bool reached(DateTime time) =>
               end ? time.isAfter(date) : !time.isBefore(date);
@@ -203,10 +223,12 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
           _bykcRefreshing = true;
           try {
             await widget.onQuery!(
-              FeatureQuery(
-                view: FeatureQueryView.bykcChosenCourses,
-                courseId: '${course.courseId}',
-              ),
+              widget.isBykcChosenDetail
+                  ? FeatureQuery(
+                      view: FeatureQueryView.bykcChosenCourses,
+                      courseId: '${course.courseId}',
+                    )
+                  : widget.query!,
             );
           } finally {
             _bykcRefreshing = false;
@@ -366,6 +388,9 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
                       feature: widget.feature,
                       details: visible,
                       onSignin: widget.onSigninWrite,
+                      onFetchSigninQr: widget.onFetchSigninQr,
+                      onSaveSigninQr: widget.onSaveSigninQr,
+                      onCheckSigninStatus: widget.onCheckSigninStatus,
                       writesEnabled: widget.writesEnabled,
                       evaluationRow: (detail) =>
                           _evaluationCourseRow(detail, setState),
@@ -374,6 +399,10 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
                   ? AssignmentContent(
                       details: visible,
                       onNavigate: widget.onNavigate,
+                      filesAccess: widget.filesAccess,
+                      onSpocSubmitWrite: widget.onSpocSubmitWrite,
+                      pickSpocSubmitFile: widget.pickSpocSubmitFile,
+                      writesEnabled: widget.writesEnabled,
                     )
                   : uiSupportsAcademicContent(widget.feature, visible)
                   ? AcademicResultContent(
@@ -401,6 +430,10 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
                               detail: detail,
                               wide: constraints.maxWidth >= 708,
                               onNavigate: widget.onNavigate,
+                              filesAccess: widget.filesAccess,
+                              onSpocSubmitWrite: widget.onSpocSubmitWrite,
+                              pickSpocSubmitFile: widget.pickSpocSubmitFile,
+                              writesEnabled: widget.writesEnabled,
                             ),
                           );
                         }
@@ -449,10 +482,9 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
                               );
                             return BykcChosenCard(
                               course: course,
-                              action: _bykcListAction(
+                              action: _bykcChosenCardAction(
                                 detail,
                                 course.courseId,
-                                selected: true,
                               ),
                               onTap:
                                   widget.bykcPendingCourseId != null ||

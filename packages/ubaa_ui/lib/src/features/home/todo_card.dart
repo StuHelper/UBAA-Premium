@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../common/tag.dart';
+import '../../common/agenda_colors.dart';
 import '../../shared/feature_icons.dart' show uiFeatureIcon;
+import '../../shared/when.dart' show uiClock, uiDirectSigninOpensAt;
 import '../../theme.dart';
 
 /// 首页待办和加载提示使用的来源短名。
-String uiHomeFeatureLabel(FeatureId feature) => switch (feature) {
-  FeatureId.exam => '考试',
-  FeatureId.bykc => '博雅',
-  FeatureId.spoc => 'SPOC',
-  FeatureId.judge => '希冀',
-  FeatureId.cgyy => '研讨室',
-  FeatureId.signin => '签到',
-  FeatureId.ygdk => '阳光打卡',
-  _ => feature.title,
-};
+String uiHomeFeatureLabel(FeatureId feature, {bool local = false}) =>
+    switch ((feature, local)) {
+      (FeatureId.schedule, true) => '我的日程',
+      (FeatureId.exam, _) => '考试',
+      (FeatureId.bykc, _) => '博雅',
+      (FeatureId.spoc, _) => 'SPOC',
+      (FeatureId.judge, _) => '希冀',
+      (FeatureId.cgyy, _) => '研讨室',
+      (FeatureId.signin, _) => '每日课程',
+      (FeatureId.ygdk, _) => '阳光打卡',
+      (_, _) => feature.title,
+    };
 
 /// 首页待办卡片：来源标签与课程等补充信息同处一行，标题单独占行。
 class HomeTodoCard extends StatelessWidget {
@@ -40,8 +44,19 @@ class HomeTodoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final status = item.feature == FeatureId.signin && signing
-        ? '签到处理中'
+    final isSignin = item.feature == FeatureId.signin;
+    final startsAt = item.startsAt;
+    final opensAt = isSignin && startsAt != null
+        ? uiDirectSigninOpensAt(startsAt)
+        : null;
+    final upcomingSignin = opensAt != null && now.isBefore(opensAt)
+        ? opensAt
+        : null;
+    final signinTap = signing
+        ? null
+        : (upcomingSignin == null ? onSignin : null) ?? onRefreshSignin;
+    final status = isSignin && signing
+        ? '上课处理中'
         : signinUncertain
         ? '结果未确认'
         : item.statusLabel;
@@ -55,9 +70,9 @@ class HomeTodoCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: item.feature == FeatureId.signin
-            ? (signing ? null : onSignin ?? onRefreshSignin)
-            : item.navigation == null
+        onTap: isSignin
+            ? signinTap
+            : item.navigation == null && !item.local
             ? null
             : onTap,
         child: Padding(
@@ -78,9 +93,17 @@ class HomeTodoCard extends StatelessWidget {
                         Row(
                           children: [
                             UiTag(
-                              uiHomeFeatureLabel(item.feature),
+                              uiHomeFeatureLabel(
+                                item.feature,
+                                local: item.local,
+                              ),
                               icon: uiFeatureIcon(item.feature),
-                              tone: UiTagTone.primary,
+                              color: uiAgendaSourceColor(
+                                item.local ? null : item.feature,
+                                theme.colorScheme,
+                                title: item.title,
+                                customColor: item.color,
+                              ),
                             ),
                             if (subtitle.isNotEmpty) ...[
                               const SizedBox(width: 8),
@@ -142,13 +165,15 @@ class HomeTodoCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (item.feature == FeatureId.signin) ...[
+              if (isSignin) ...[
                 const SizedBox(width: 8),
                 Center(
-                  child: FilledButton(
-                    onPressed: signing ? null : onSignin ?? onRefreshSignin,
-                    child: Text(signing ? '处理中…' : '签到'),
-                  ),
+                  child: upcomingSignin != null
+                      ? UiTag('${uiClock(upcomingSignin)} 起可上课')
+                      : FilledButton(
+                          onPressed: signinTap,
+                          child: Text(signing ? '处理中…' : '上课'),
+                        ),
                 ),
               ] else if (item.navigation != null)
                 Icon(

@@ -39,18 +39,20 @@ pub(super) fn authority_error() -> UbaaError {
         .with_diagnostic("preflight", "authority_check_failed")
 }
 
+#[track_caller]
 pub(super) fn invalid_input(message: &'static str) -> UbaaError {
     UbaaError::invalid_input(message)
 }
 
 pub(super) fn must_propagate(error: &UbaaError) -> bool {
-    matches!(
-        error.code,
-        ErrorCode::AuthenticationRequired
-            | ErrorCode::InvalidCredentials
-            | ErrorCode::PermissionDenied
-            | ErrorCode::UpdateRequired
-    )
+    error.is_campus_network_required()
+        || matches!(
+            error.code,
+            ErrorCode::AuthenticationRequired
+                | ErrorCode::InvalidCredentials
+                | ErrorCode::PermissionDenied
+                | ErrorCode::UpdateRequired
+        )
 }
 
 #[cfg(test)]

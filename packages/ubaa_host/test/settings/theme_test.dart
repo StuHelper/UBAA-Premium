@@ -8,11 +8,13 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/privacy.dart';
 
 void main() {
   testWidgets('宿主所有系统控件使用中文而非仅手写菜单提示', (tester) async {
     await tester.pumpWidget(
       UbaaAppHost(
+        preferenceValues: acceptedPrivacyPreferences(),
         backend: _CountingBackend(),
         credentialVault: MemoryCredentialVault(),
       ),
@@ -41,6 +43,7 @@ void main() {
     Future<void> mount() async {
       await tester.pumpWidget(
         UbaaAppHost(
+          preferenceValues: acceptedPrivacyPreferences(),
           key: const ValueKey<String>('same-host'),
           nativeThemeSync: NativeThemeSync(enabled: true),
           backend: backend,
@@ -94,7 +97,7 @@ void main() {
 
   testWidgets('设备主题跨宿主恢复，迟到读取不能覆盖用户选择或通知原生旧值', (tester) async {
     _setSize(tester);
-    final preferences = MemoryPreferenceValues();
+    final preferences = acceptedPrivacyPreferences();
     await tester.pumpWidget(
       UbaaAppHost(
         key: const ValueKey<String>('first-run'),
@@ -163,6 +166,61 @@ void main() {
       expect(modes, ['dark']);
     }
   });
+
+  testWidgets('个人页主题色即时生效、写入设备偏好并在新宿主恢复', (tester) async {
+    _setSize(tester);
+    final preferences = acceptedPrivacyPreferences();
+    Future<void> mount(String key) async {
+      await tester.pumpWidget(
+        UbaaAppHost(
+          key: ValueKey<String>(key),
+          preferenceValues: preferences,
+          backend: _CountingBackend(),
+          credentialVault: MemoryCredentialVault(),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount('first');
+    await _login(tester);
+    await _profile(tester);
+    Color primary() => Theme.of(
+      tester.element(find.byType(UbaaMainShell)),
+    ).colorScheme.primary;
+    expect(primary(), UbaaTheme.light().colorScheme.primary);
+    final swatch = find.byKey(const ValueKey('accent-teal'));
+    await tester.ensureVisible(swatch);
+    await tester.tap(swatch);
+    await tester.pumpAndSettle();
+    expect(
+      primary(),
+      UbaaTheme.light(accent: UbaaAccent.teal).colorScheme.primary,
+    );
+    expect(
+      tester.getSemantics(swatch),
+      matchesSemantics(
+        label: '青碧',
+        isSelected: true,
+        isButton: true,
+        hasTapAction: true,
+        hasSelectedState: true,
+        isFocusable: true,
+        hasFocusAction: true,
+      ),
+    );
+    expect(
+      await ThemePreferenceStore(values: preferences).readAccent(),
+      'teal',
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mount('second');
+    expect(
+      Theme.of(tester.element(find.byType(UbaaLoginView))).colorScheme.primary,
+      UbaaTheme.light(accent: UbaaAccent.teal).colorScheme.primary,
+    );
+  });
 }
 
 class _CountingBackend extends DemoBackend {
@@ -213,7 +271,7 @@ Future<void> _choose(WidgetTester tester, String label) async {
 
 class _DelayedThemePreferences implements PreferenceValues {
   final theme = Completer<String?>();
-  final other = MemoryPreferenceValues();
+  final other = acceptedPrivacyPreferences();
   @override
   Future<String?> read(String key) =>
       key == 'flutter.ubaa.preferences.theme' ? theme.future : other.read(key);

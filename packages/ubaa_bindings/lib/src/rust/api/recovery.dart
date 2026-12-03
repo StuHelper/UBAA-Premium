@@ -27,10 +27,12 @@ enum BridgeRecoveryFeature {
   signin,
   bykc,
   libBook,
+  library_,
   cgyy,
   ygdk,
   evaluation,
   connection,
+  healthCloud,
 }
 
 /// 仅此路线已完成身份验证，不代表其他路线状态。

@@ -1,5 +1,7 @@
 //! 用户提供的 HAR 所证明的门户与网费只读协议。
 
+mod library_loans;
+pub(crate) use library_loans::{current_loans, renew, renew_preflight};
 mod network;
 mod packages;
 mod parser;
@@ -243,6 +245,7 @@ pub(super) fn record<T>(
         Ok(value) => Ok(CampusMetric::Success { value, fetched_at }),
         Err(error)
             if error.is_session_conflict()
+                || error.is_campus_network_required()
                 || error.code == crate::error::ErrorCode::AuthenticationRequired
                 || !matches!(
                     error.kind,

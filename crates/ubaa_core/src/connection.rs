@@ -154,13 +154,6 @@ impl<P> CachingGatewayProbe<P> {
         self.revision.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// 只读取仍可供下一次路线解析复用的观察，不等待正在进行的探测。
-    pub(crate) fn cached_network(&self) -> Option<NetworkState> {
-        let (at, state, revision) = (*self.cached.try_lock().ok()?)?;
-        (at.elapsed() < self.ttl && revision == self.revision.load(Ordering::SeqCst))
-            .then_some(state)
-    }
-
     /// 使用合同规定的 3 秒 TTL 构造缓存。
     #[must_use]
     pub fn with_default_ttl(inner: P) -> Self {
@@ -255,20 +248,6 @@ pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
     }
 }
 
-pub(crate) fn resolve_route_from_network(
-    effective_policy: RoutePolicy,
-    row: FeatureRouteConfig,
-    network: NetworkState,
-) -> RouteResolution {
-    struct ObservedNetwork(NetworkState);
-    impl GatewayProbe for ObservedNetwork {
-        fn probe(&self, _: Duration) -> NetworkState {
-            self.0
-        }
-    }
-    resolve_route(effective_policy, row, &ObservedNetwork(network))
-}
-
 /// 冻结 SSO/用户中心认证流程中观察到的主机。
 #[derive(Clone, Debug)]
 pub struct AuthHostPolicy {
@@ -351,6 +330,7 @@ pub(crate) fn is_valid_webvpn_gateway(url: &Url) -> bool {
             .is_some_and(|host| host.eq_ignore_ascii_case(WEBVPN_HOST))
 }
 
+#[track_caller]
 fn permission_error(message: &'static str) -> UbaaError {
     UbaaError::new(
         ErrorCode::PermissionDenied,
@@ -618,6 +598,7 @@ fn is_allowed_auth_scheme(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
 
+#[track_caller]
 fn protocol_error(message: impl Into<String>) -> UbaaError {
     UbaaError::new(
         ErrorCode::UpstreamChanged,

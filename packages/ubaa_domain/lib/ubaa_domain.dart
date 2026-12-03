@@ -11,6 +11,8 @@ export 'src/app_link.dart';
 export 'src/feature/schedule/widget_snapshot.dart';
 
 export 'src/feature/ihome.dart';
+export 'src/feature/spoc_files.dart';
+export 'src/feature/health_cloud.dart';
 
 export 'src/feature/schedule/home.dart';
 export 'src/feature/home_state.dart';
@@ -24,6 +26,7 @@ export 'src/agenda/sync.dart';
 export 'src/agenda/export.dart';
 
 export 'src/finance/service.dart';
+export 'src/feature/library/loans.dart';
 
 export 'src/privacy/bundled_policy.dart';
 export 'src/privacy/policy.dart';

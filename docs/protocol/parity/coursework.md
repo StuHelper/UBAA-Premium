@@ -4,6 +4,42 @@
 
 ## 当前规则
 
+### SPOC 作业附件与文件服务
+
+作业详情给出个人文件作业的提交资格。提交方式须含 `5`，小组作业不开放。次数达到有限上限时不再提供操作，`9999` 表示无限。附件与提交记录仍可只读查看。[作业文件提交](write-actions.md#spoc-作业文件提交2026-11-24)记录准备、上传、提交及回查的九项对照。
+
+证据来源：2026-11-24 维护者授权的浏览器只读实测（Direct）+ 官方前端 JS + 一次维护者提供的真实提交记录（已脱敏，原件不入库）。以下两节的业务主机均为 `spoc.buaa.edu.cn`。
+
+| 对照项 | 作业详情、我的提交、文件元数据与下载 |
+|---|---|
+| CAS 与引导 | 复用当前路线的 `/spocnewht/cas` 和 `/spocnewht/sys/casLogin`。 |
+| 重定向与最终 URL | 业务调用不跟随跳转。指向 SSO 的 Location 交给原有认证恢复流程；WebVPN 由运行时改写地址。 |
+| 凭据作用域 | SPOC 凭据按账号和路线隔离。文件服务通过 `Token: Inco-<token>` 鉴权，URL 不携带 Token。Direct 不交换导航 Cookie，WebVPN 保留网关会话。 |
+| 方法与参数 | 详情 GET `/spocnewht/kczy/queryKczyInfoByid?id=<作业标识>`；我的提交 GET `/spocnewht/kczy/queryXsSubmitKczyInfo?kczyid=<作业标识>`。文件服务前缀为 `/inco-filesystem/fileManagerSystem/`：元数据 POST `queryFileById?wjid=<文件标识>`，下载 GET `downLoadFile?scjlid=<文件标识>`。 |
+| 请求头与正文 | 作业业务使用 Token、RoleCode、`X-Requested-With: XMLHttpRequest`。文件服务只需要 Token；元数据 POST 无正文。 |
+| 加密与签名 | 无新增加密或签名参数。 |
+| DTO 与解析 | `zyfjid` 为单个附件标识；`scwjid` 为本人已提交文件标识，`ytjcs` 为提交次数。元数据是裸对象，取 `wjysmc`、`fileSize`、`wjhzm`。`bhtjlx` 和 `xzwjlx` 按逗号拆分，扩展名统一为小写带点；`xztjcs=9999` 映射为空（不限），缺值也为空。`zylx="2"` 表示小组作业，只有 `sfcjzy="1"` 才返回补交截止 `cjzysj`。 |
+| 缓存、并发与重试 | 新增字段只随在线详情返回，不写入原详情缓存。元数据读取失败时保留文件标识，不改变提交补充的完整度。仅文件服务的 HTTP 403 且 JSON `code=0` 触发现有的一次业务凭据刷新；必需读取的认证重试耗尽后沿用 UC 仲裁。 |
+| 错误与交付 | JSON、HTML、纯文本及非 200 响应最多读取 64 KiB，用于判定错误，不交付文件。成功下载以响应头 filename 优先（百分号解码，`+` 转为空格），其次用元数据名称。清洗路径字符并为空名提供默认名；实际路径始终由宿主指定。文件最多 512 MiB，长度不符、取消或失败时清理同目录临时文件，完整写入并同步后原子替换目标。 |
+
+### SPOC 课程文件
+
+证据来源与上节相同。
+
+| 对照项 | 课程、目录与单个课件 |
+|---|---|
+| CAS 与引导 | 使用同一 SPOC 引导，先读取当前学期，复用已有课程元数据接口。 |
+| 重定向与最终 URL | 业务前缀为 `/spocnewht/`。下载也不跟随跳转；SSO Location 按认证过期处理。 |
+| 凭据作用域 | 使用所选路线的 SPOC Token 和角色，保留该路线的会话。 |
+| 方法与参数 | 课程 GET `jxkj/queryKclb?kcmc=&xnxq=<当前学期>`。根目录 POST `kcwj/queryListPageXs`，`pid=0`；子目录 POST `grwj1/queryKcwjListgr`，`pid=<文件夹标识>`。两者均传 `pageNum`（从 1 起）、`pageSize=50`、`pid`、`mcTab=`、`kcid`、`lmlxdm=`、`wjlx=`。下载 POST `grwj1/downLoadFile?id=<列表项标识>`。 |
+| 请求头与正文 | Token、RoleCode、`X-Requested-With: XMLHttpRequest`。参数在 URL 查询串中，POST 无正文。 |
+| 加密与签名 | 无。 |
+| DTO 与解析 | 课程取 `kcid/kcmc/skjs`。目录取 `content.list` 的 `id/wjmc/sfwjj/wjsize/wjhzm/czsj/sfkxz`；`sfwjj="1"` 为文件夹，仅 `sfkxz="0"` 表示不允许下载。大小和上传时间保留展示文本；下载名取列表项 `wjmc`。 |
+| 缓存、并发与重试 | 本次不缓存，原因：按需下载、列表轻量。按顺序取页，`hasNextPage=false` 或到达 `pages` 时结束；读完 100 页仍有下一页则返回错误，不交付不完整目录。 |
+| 错误与产品语义 | 空目录正常返回空列表。HTTP 200 的 JSON 仍按业务信封分类；二进制交付规则同作业附件。不使用存储文件标识代替列表项标识，不打包目录，也不写课程访问记录。 |
+
+WebVPN 路线尚未真实验证，重跑条件：维护者授权后用只读工具跑一次列表与下载。
+
 ### 本学期刷新范围
 
 2026-11-14 对照冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `LocalJudgeApi.kt:79-159`、`LocalJudgeHistoricalCourseStore` 和 `LocalJudgeApiBackendTest.kt`。旧版遇到开始时间早于六个月的作业即中止该课程，并持久跳过整门课程；默认未完成和未截止筛选在读取后执行。固定 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `src/api.rs` 无 Judge 模块，九列协议均不适用。当前用户明确确认往期课程不会新增作业，采用已确认往期课程不再自动复查的产品规则。
@@ -96,6 +132,10 @@ Core 在扫描期间保存索引与单项详情，完整范围的摘要及日程
 |---|---|---|---|---|---|---|---|---|---|
 | 作业详情必需读取 | **旧版：**先取当前列表摘要，再 GET `https://spoc.buaa.edu.cn/spocnewht/kczy/queryKczyInfoByid`。**示例：**`query_homework_detail` 是同一端点，但前置课程/列表及角色流程不等价。**当前：**复用上述 SPOC 认证，不引入 Judge URL/service。 | **旧版：**沿 SPOC 已认证调用。**示例：**通用请求流程。**当前：**路线锁定，业务 SSO Location/HTML 按 SPOC 认证边界处理，不套 Judge 选课跳转。 | **旧版：**当前模式 SPOC token/role。**示例：**Spoc credential，缺旧版角色初始化。**当前：**路线内业务状态，不使用 Judge worker Cookie。 | **两源：**GET query `id=<assignmentId>`，无正文。**当前：**先从权威列表匹配同 ID，详情原始 id 必须相同。 | **旧版/当前：**XHR、`Token: Inco-<token>`、`RoleCode`。**示例：**通用请求只设置 `Token`，不能据此删除当前已验证角色头。 | GET 不加密；前置列表仍沿列表章节 AES 规则。示例仅在 JSON payload 分支加密，不对本 GET 引入 param。 | **旧版/当前：**id、zymc 必需 String；zynr/zyfs/zykssj/zyjzsj/sskcid 可空 String。标题/课程身份来自列表摘要，详情补得分/时间/纯文本。**示例：**HomeworkDetail 只解析 zynr/xzwjlx/xztjcs，不是等价完整 DTO；不新增附件或提交限制到公开 DTO。 | **旧版/当前：**详情先取列表，再顺序详情与提交补充；复用业务登录锁，无 Judge 两分钟详情缓存。**示例：**复用 Spoc credential，不提供同一聚合详情缓存依据。 | **当前：**空 ID invalid_input，列表未找到为 upstream_changed，ID 不一致拒绝。必需详情认证重试耗尽沿 UC 仲裁，只在明确主会话失效时清所选路线；权限信封不无条件重放。旧 not-found 表达与当前稳定错误映射分别保留，不改 CLI 退出语义。 |
 | 可选提交信息 | **旧版/当前：**GET `https://spoc.buaa.edu.cn/spocnewht/kczy/queryXsSubmitKczyInfo`。**示例：**未提供同一只读补充流程；其 submit_homework 是写操作，不能替代。 | 旧版与当前复用同一 SPOC 业务响应检查和有界认证恢复；示例此操作无等价证据。 | 与上行同路线 token/role，补充失败不凭空清兄弟会话；示例 N/A。 | **旧版/当前：**GET query `kczyid=<assignmentId>`，无正文；示例 N/A。 | 与上行旧版/当前 XHR/Token/RoleCode 相同；示例 N/A。 | 无新增加密；示例 N/A。 | **旧版/当前：**tjzt/tjsj 可空 String；用于 submissionStatus/submittedAt；content 为可选信封。原始 HTML 只在解析层，公开 contentPlainText。示例 N/A。 | **旧版：**runCatching 可选；**当前：**with_spoc_auth_retry 后 `.ok().flatten()`，完成在必需详情之后，无独立结果缓存。示例 N/A。 | 补充失败保留必需详情并按既有合并规则回退/未知状态，不把提交补充当成真实作业提交成功；示例 N/A。 |
+
+分段详情刷新采用同账号的较新完整离线列表时，列表来源只记录在本次结果的 `offline_list_source_route`，不改变详情计划绑定的路线、客户端状态或代次。单独刷新列表仍报告列表实际来源。详情继续按上表用作业 ID 构造请求，URL、Cookie、令牌和角色由执行路线提供。现有自动路线回退、单批在线标记和整次刷新按路线去重后的业务会话写回保持不变。
+
+上述约定只涉及本机缓存竞争。冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `SpocAssignmentSummaryDto` 与 `LocalSpocApi.kt` 将作业、课程 ID 和展示字段与认证材料分开，详情按作业 ID 查询。固定 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `query_homework_detail` 同样按作业 ID 查询，但按课程列表与全局列表不等价。两者都没有当前的跨路线离线票据竞争，缓存竞争规则不适用；各上游操作沿用既有九列对照。
 
 2026-08-24 的确定性 SPOC 实现证据：CAS 引导最多跟随八次不自动跳转且受主机白名单限制的
 重定向，只接受 HTTPS `spoc.buaa.edu.cn` 主机精确 `/spocnew/cas` 路径中的令牌，并要求最终

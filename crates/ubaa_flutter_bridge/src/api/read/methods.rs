@@ -30,17 +30,24 @@ use super::{
     BridgeRoutedJudgeAssignmentDetails, BridgeRoutedJudgeSummaries, BridgeRoutedLibBookAreaDetail,
     BridgeRoutedLibBookAreaSchedule, BridgeRoutedLibBookAreas, BridgeRoutedLibBookBookings,
     BridgeRoutedLibBookLibraries, BridgeRoutedLibBookSeats, BridgeRoutedSigninClasses,
-    BridgeRoutedSpocAssignmentDetail, BridgeRoutedSpocAssignments, BridgeRoutedTerms,
-    BridgeRoutedTodayClasses, BridgeRoutedWeeklySchedule, BridgeRoutedWeeks,
-    BridgeRoutedYgdkOverview, BridgeRoutedYgdkRecords,
+    BridgeRoutedSigninQr, BridgeRoutedSpocAssignmentDetail, BridgeRoutedSpocAssignments,
+    BridgeRoutedTerms, BridgeRoutedTodayClasses, BridgeRoutedWeeklySchedule, BridgeRoutedWeeks,
+    BridgeRoutedYgdkOverview, BridgeRoutedYgdkRecords, BridgeSigninQr,
 };
 use crate::api::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
     disposed_error, map_route,
 };
 
+pub(super) fn map_signin_qr(value: domain::SigninQr) -> BridgeSigninQr {
+    BridgeSigninQr {
+        content: value.content,
+        timestamp: value.timestamp,
+    }
+}
+
 impl BridgeClient {
-    async fn execute_read<T, O, F>(
+    pub(super) async fn execute_read<T, O, F>(
         &self,
         group: Option<ReadGroup>,
         call: F,
@@ -53,8 +60,9 @@ impl BridgeClient {
     {
         catch_panic(async {
             let mut guard = self.inner.read(group).await?;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let routed = call(client).await.map_err(BridgeError::from_routed)?;
+            client.persist_business_session(routed.resolution.mode);
             Ok((mapper(routed.data), map_route(routed.resolution)))
         })
         .await
@@ -74,7 +82,7 @@ impl BridgeClient {
     {
         catch_panic(async {
             let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let pinned = call(client)
                 .await
                 .map_err(|error| BridgeError::from_core(error, None))?;
@@ -193,6 +201,22 @@ impl BridgeClient {
             )
             .await?;
         Ok(BridgeRoutedSigninClasses { data, route })
+    }
+    pub async fn signin_qr(
+        &self,
+        course_id: String,
+        offset_ms: u32,
+    ) -> Result<BridgeRoutedSigninQr, BridgeError> {
+        let (data, route) = self
+            .execute_read(
+                Some(ReadGroup::Signin),
+                move |client| {
+                    Box::pin(async move { client.signin_qr(&course_id, offset_ms).await })
+                },
+                map_signin_qr,
+            )
+            .await?;
+        Ok(BridgeRoutedSigninQr { data, route })
     }
     pub async fn spoc_assignments(&self) -> Result<BridgeRoutedSpocAssignments, BridgeError> {
         let (data, route) = self
@@ -645,15 +669,13 @@ pub(super) fn ensure_caller_pinned_route(
     if expected == actual {
         return Ok(());
     }
-    Err(BridgeError {
-        auth_stage: None,
-        auth_reason: None,
-        diagnostic_json: None,
-        cache_failure: None,
-        code: crate::api::client::BridgeErrorCode::OperationConflict,
-        kind: crate::api::client::BridgeErrorKind::Input,
-        retryable: false,
-        message: "调用方固定路线与 Core 返回路线不一致".to_owned(),
-        resolved_route: Some(actual),
-    })
+    let mut error = BridgeError::local(
+        crate::api::client::BridgeErrorCode::OperationConflict,
+        crate::api::client::BridgeErrorKind::Input,
+        false,
+        "调用方固定路线与 Core 返回路线不一致",
+    )
+    .with_diagnostic("read_result", "pinned_route_mismatch");
+    error.resolved_route = Some(actual);
+    Err(error)
 }

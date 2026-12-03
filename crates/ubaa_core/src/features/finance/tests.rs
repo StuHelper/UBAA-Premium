@@ -16,6 +16,77 @@ fn finance_分页结构与空结果可区分() {
     assert!(parser::page(&json!({"mx":null,"total":0})).is_err());
     assert_eq!(parser::page(&json!({"data":[],"count":0})).unwrap().1, 0);
 }
+#[test]
+fn finance_部门和项目字段保留并排除银行证件() {
+    let entry = parser::income(&json!({
+        "lsh":"synthetic-income",
+        "bmmc":" 示例学院 ",
+        "bmbh":"SYNTH-DEPT-CODE",
+        "xmbh":"\tSYNTH-PROJECT-01 ",
+        "xmmc":" 合成项目名称\n",
+        "ffxmmc":"合成发放项目",
+        "bmhb":"SYNTH-DEPT-CODE/示例学院",
+        "xmhb":"SYNTH-PROJECT-01/合成项目名称",
+        "sfzh":"synthetic-id-card",
+        "yhzh":"synthetic-masked-account",
+        "yhzh_":"synthetic-account"
+    }))
+    .unwrap();
+    assert_eq!(entry.department.as_deref(), Some("示例学院"));
+    assert_eq!(entry.project_code.as_deref(), Some("SYNTH-PROJECT-01"));
+    assert_eq!(entry.project_name.as_deref(), Some("合成项目名称"));
+    let exported = serde_json::to_string(&entry).unwrap();
+    for private in [
+        "synthetic-id-card",
+        "synthetic-masked-account",
+        "synthetic-account",
+    ] {
+        assert!(!exported.contains(private));
+    }
+}
+#[test]
+fn finance_部门和项目字段可缺失() {
+    for display in [
+        Some(json!(123)),
+        Some(json!({"example": "合成对象"})),
+        Some(json!("")),
+        Some(json!(" \t\n")),
+        Some(json!(null)),
+        None,
+    ] {
+        let mut row = json!({"lsh":"synthetic-income","je":12.34});
+        if let Some(display) = display {
+            for key in ["bmmc", "xmbh", "xmmc"] {
+                row[key] = display.clone();
+            }
+        }
+        let entry = parser::income(&row).unwrap();
+        assert_eq!(entry.department, None);
+        assert_eq!(entry.project_code, None);
+        assert_eq!(entry.project_name, None);
+        assert_eq!(entry.amount_cents, Some(1234));
+    }
+}
+#[test]
+fn finance_旧缓存缺部门和项目字段仍可读取() {
+    let old: crate::domain::FinanceIncome = serde_json::from_value(json!({
+        "id":"synthetic-income",
+        "project":"旧发放项目",
+        "description":"旧摘要",
+        "amountCents":100,
+        "taxCents":0,
+        "paidCents":100,
+        "taxRate":null,
+        "recordedDate":"2026-01-01",
+        "year":"2026",
+        "month":"01"
+    }))
+    .unwrap();
+    assert_eq!(old.project.as_deref(), Some("旧发放项目"));
+    assert_eq!(old.department, None);
+    assert_eq!(old.project_code, None);
+    assert_eq!(old.project_name, None);
+}
 
 use crate::domain::ConnectionMode;
 use crate::error::Result;
@@ -31,6 +102,7 @@ struct Scenario {
     unauthorized: usize,
     logins: usize,
     redirect: Option<(&'static str, &'static str)>,
+    response: Option<(&'static str, u16, &'static str)>,
 }
 struct Transport(Arc<Mutex<Scenario>>);
 #[async_trait::async_trait]
@@ -46,6 +118,13 @@ impl HttpTransport for Transport {
             body: vec![],
             final_url: r.url.clone(),
         };
+        if let Some((path, status, body)) = s.response
+            && u.path() == path
+        {
+            response.status = status;
+            response.body = body.as_bytes().to_vec();
+            return Ok(response);
+        }
         if let Some((path, location)) = s.redirect
             && u.path() == path
         {
@@ -127,10 +206,12 @@ impl HttpTransport for Transport {
 fn fixture(
     mode: ConnectionMode,
     scenario: Scenario,
-) -> (ClientRuntime, Arc<Mutex<Scenario>>, std::path::PathBuf) {
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.ubaa_local/finance_integration/tests")
-        .join(uuid::Uuid::new_v4().to_string());
+) -> (
+    ClientRuntime,
+    Arc<Mutex<Scenario>>,
+    crate::test_tmp::TestTempDir,
+) {
+    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
     let store = FileSessionStore::new(&root).unwrap();
     let version = store.load_versioned().unwrap();
     store
@@ -256,16 +337,162 @@ fn finance_登录跳转拒绝外站且失效后不可回写() {
     ));
 }
 
+#[tokio::test]
+async fn finance_诊断区分门户票据登录和收入响应失败() {
+    for (path, status, body, step, reason) in [
+        (
+            "/jump.aspx",
+            200,
+            "private-ticket",
+            "query_jump",
+            "jump_status_invalid",
+        ),
+        (
+            "/api-zhcx/login",
+            503,
+            "private-login",
+            "query_login",
+            "login_http_status_invalid",
+        ),
+        (
+            "/api-zhcx/login",
+            200,
+            r#"{"code":200,"data":{"token":null,"name":"private-login"}}"#,
+            "query_login",
+            "token_null",
+        ),
+        (
+            "/api-zhcx/getStudentSRCX",
+            503,
+            "private-http",
+            "income_page",
+            "http_status_invalid",
+        ),
+        (
+            "/api-zhcx/getStudentSRCX",
+            200,
+            "<html>统一身份认证 private-login</html>",
+            "income_page",
+            "json_invalid",
+        ),
+        (
+            "/api-zhcx/getStudentSRCX",
+            200,
+            r#"{"code":500,"data":"private-business"}"#,
+            "income_page",
+            "business_rejected",
+        ),
+        (
+            "/api-zhcx/getStudentSRCX",
+            200,
+            r#"{"code":200,"data":[]}"#,
+            "income_page",
+            "data_type_invalid",
+        ),
+    ] {
+        for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let (mut runtime, _, _root) = fixture(
+                mode,
+                Scenario {
+                    response: Some((path, status, body)),
+                    ..Default::default()
+                },
+            );
+            let error = super::incomes(&mut runtime).await.unwrap_err();
+            let diagnostic = error.diagnostic();
+            assert_eq!(diagnostic.reason.as_deref(), Some(reason));
+            assert_eq!(diagnostic.status, Some(status));
+            assert!(
+                diagnostic
+                    .stage
+                    .as_deref()
+                    .is_some_and(|stage| stage.starts_with(step))
+            );
+            assert_eq!(diagnostic.response_bytes, Some(body.len() as u64));
+            let exported = diagnostic.to_json().unwrap();
+            assert!(!exported.contains("private-"));
+            assert!(!exported.contains("fixture-token"));
+            assert!(!exported.contains("SYNTHETIC"));
+        }
+    }
+}
+
+#[test]
+fn finance_诊断区分字段和金额的具体条件() {
+    for (value, reason) in [
+        (
+            json!({"lsh":"private-id","je":"private-money"}),
+            "je_type_invalid",
+        ),
+        (json!({"lsh":"private-id","se":0.001}), "se_format_invalid"),
+        (
+            json!({"lsh":"private-id","sfje":"private-money"}),
+            "sfje_type_invalid",
+        ),
+        (
+            json!({"lsh":"private-id","ffxmmc":false}),
+            "ffxmmc_type_invalid",
+        ),
+        (json!({"je":1}), "lsh_missing"),
+        (json!({"lsh":null,"je":1}), "lsh_null"),
+        (json!({"lsh":"","je":1}), "lsh_empty"),
+    ] {
+        let error = parser::income(&value).unwrap_err();
+        let diagnostic = error.diagnostic();
+        assert_eq!(diagnostic.stage.as_deref(), Some("income_fields"));
+        assert_eq!(diagnostic.reason.as_deref(), Some(reason));
+        let exported = diagnostic.to_json().unwrap();
+        assert!(!exported.contains("private-"));
+        assert!(
+            diagnostic
+                .source
+                .starts_with("crates/ubaa_core/src/features/finance/parser.rs:")
+        );
+    }
+}
+
+#[tokio::test]
+async fn finance_诊断区分分页缺页与重复记录() {
+    for (scenario, reason) in [
+        (
+            Scenario {
+                empty_second: true,
+                ..Default::default()
+            },
+            "page_incomplete",
+        ),
+        (
+            Scenario {
+                duplicate: true,
+                ..Default::default()
+            },
+            "record_duplicate",
+        ),
+    ] {
+        let (mut runtime, _, _root) = fixture(ConnectionMode::Direct, scenario);
+        let error = super::incomes(&mut runtime).await.unwrap_err();
+        assert_eq!(
+            error.diagnostic().stage.as_deref(),
+            Some("income_pagination")
+        );
+        assert_eq!(error.diagnostic().reason.as_deref(), Some(reason));
+        assert!(
+            error
+                .diagnostic()
+                .source
+                .starts_with("crates/ubaa_core/src/features/finance/mod.rs:")
+        );
+        assert!(error.diagnostic().to_json().is_some());
+    }
+}
+
 #[test]
 fn finance_加密快照跨路线复用且失败保留旧值() {
     use crate::cache::{
         CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
         OfflineRepository,
     };
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.ubaa_local/finance_integration/tests")
-        .join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::test_tmp::test_temp_dir("ubaa_core_features_finance").unwrap();
     let mut repo = OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -308,5 +535,36 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
                     .contains("synthetic-finance-id")
             );
         }
+    }
+}
+
+#[test]
+fn finance_诊断区分包络字段金额和分页失败() {
+    let malformed = parser::envelope(b"<html>private</html>", "income_response").unwrap_err();
+    assert_eq!(
+        malformed.diagnostic().reason.as_deref(),
+        Some("json_invalid")
+    );
+    assert_eq!(
+        malformed.diagnostic().response_kind.as_deref(),
+        Some("html")
+    );
+    let code = parser::envelope(br#"{"code":503,"data":null}"#, "income_response").unwrap_err();
+    assert_eq!(code.diagnostic().upstream_code, Some(503));
+    assert_eq!(
+        code.diagnostic().reason.as_deref(),
+        Some("business_rejected")
+    );
+    let rows = parser::page(&json!({"mx":null,"total":0})).unwrap_err();
+    let total = parser::page(&json!({"mx":[],"total":"PRIVATE"})).unwrap_err();
+    assert_ne!(rows.diagnostic().reason, total.diagnostic().reason);
+    assert_ne!(rows.diagnostic().source, total.diagnostic().source);
+    let amount = parser::income(&json!({"lsh":"PRIVATE","je":"PRIVATE"})).unwrap_err();
+    let tax = parser::income(&json!({"lsh":"PRIVATE","se":"PRIVATE"})).unwrap_err();
+    assert_ne!(amount.diagnostic().reason, tax.diagnostic().reason);
+    for error in [malformed, code, rows, total, amount, tax] {
+        let text = error.diagnostic().to_json().unwrap();
+        assert!(!text.contains("PRIVATE"));
+        assert!(!text.contains("private"));
     }
 }

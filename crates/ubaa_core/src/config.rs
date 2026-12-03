@@ -26,9 +26,11 @@ struct FeaturePolicies {
     network: Option<RoutePolicy>,
     finance: Option<RoutePolicy>,
     ihome: Option<RoutePolicy>,
+    health_cloud: Option<RoutePolicy>,
     bykc: Option<RoutePolicy>,
     cgyy: Option<RoutePolicy>,
     libbook: Option<RoutePolicy>,
+    library: Option<RoutePolicy>,
     ygdk: Option<RoutePolicy>,
     signin: Option<RoutePolicy>,
     schedule: Option<RoutePolicy>,
@@ -65,9 +67,11 @@ struct RawFeatures {
     network: Option<RoutePolicy>,
     finance: Option<RoutePolicy>,
     ihome: Option<RoutePolicy>,
+    health_cloud: Option<RoutePolicy>,
     bykc: Option<RoutePolicy>,
     cgyy: Option<RoutePolicy>,
     libbook: Option<RoutePolicy>,
+    library: Option<RoutePolicy>,
     ygdk: Option<RoutePolicy>,
     signin: Option<RoutePolicy>,
     schedule: Option<RoutePolicy>,
@@ -111,9 +115,11 @@ impl RouteConfig {
                 network: raw.route.features.network,
                 finance: raw.route.features.finance,
                 ihome: raw.route.features.ihome,
+                health_cloud: raw.route.features.health_cloud,
                 bykc: raw.route.features.bykc,
                 cgyy: raw.route.features.cgyy,
                 libbook: raw.route.features.libbook,
+                library: raw.route.features.library,
                 ygdk: raw.route.features.ygdk,
                 signin: raw.route.features.signin,
                 schedule: raw.route.features.schedule,
@@ -185,6 +191,14 @@ impl RouteConfig {
         self.features = FeaturePolicies::default();
     }
 
+    pub(crate) fn has_same_effective_routes(&self, other: &Self) -> bool {
+        self.default == other.default
+            && self
+                .explicit_feature_policies()
+                .into_iter()
+                .all(|(feature, _)| self.feature(feature) == other.feature(feature))
+    }
+
     /// 原子写入不含秘密信息的配置文件；在支持的平台上仅授予所有者权限。
     pub fn save(&self, config_dir: impl AsRef<Path>) -> Result<PathBuf> {
         let dir = config_dir.as_ref();
@@ -229,9 +243,11 @@ impl RouteConfig {
             ReadonlyFeature::Network => self.features.network,
             ReadonlyFeature::Finance => self.features.finance,
             ReadonlyFeature::Ihome => self.features.ihome,
+            ReadonlyFeature::HealthCloud => self.features.health_cloud,
             ReadonlyFeature::Bykc => self.features.bykc,
             ReadonlyFeature::Cgyy => self.features.cgyy,
             ReadonlyFeature::LibBook => self.features.libbook,
+            ReadonlyFeature::Library => self.features.library,
             ReadonlyFeature::Ygdk => self.features.ygdk,
             ReadonlyFeature::Signin => self.features.signin,
             ReadonlyFeature::Schedule => self.features.schedule,
@@ -245,15 +261,17 @@ impl RouteConfig {
         .unwrap_or(self.default)
     }
 
-    fn explicit_feature_policies(&self) -> [(ReadonlyFeature, Option<RoutePolicy>); 16] {
+    fn explicit_feature_policies(&self) -> [(ReadonlyFeature, Option<RoutePolicy>); 18] {
         [
             (ReadonlyFeature::Portal, self.features.portal),
             (ReadonlyFeature::Network, self.features.network),
             (ReadonlyFeature::Finance, self.features.finance),
             (ReadonlyFeature::Ihome, self.features.ihome),
+            (ReadonlyFeature::HealthCloud, self.features.health_cloud),
             (ReadonlyFeature::Bykc, self.features.bykc),
             (ReadonlyFeature::Cgyy, self.features.cgyy),
             (ReadonlyFeature::LibBook, self.features.libbook),
+            (ReadonlyFeature::Library, self.features.library),
             (ReadonlyFeature::Ygdk, self.features.ygdk),
             (ReadonlyFeature::Signin, self.features.signin),
             (ReadonlyFeature::Schedule, self.features.schedule),
@@ -456,6 +474,7 @@ impl FeatureRouteConfig {
     }
 }
 
+#[track_caller]
 fn invalid_config() -> UbaaError {
     UbaaError::new(
         ErrorCode::InvalidInput,

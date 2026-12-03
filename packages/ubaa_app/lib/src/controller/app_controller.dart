@@ -11,8 +11,11 @@ import 'error_mapper.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
+import 'package:ubaa_app/src/contracts/query.dart' show SigninReadbackBackend;
+import 'package:ubaa_app/src/contracts/signin/qr.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/contracts/lifecycle.dart';
+import 'package:ubaa_app/src/contracts/recovery.dart' show RecoveryTarget;
 import 'cache/home.dart' show ControllerOfflineCache;
 import 'cache/management.dart' show ControllerCacheManagement;
 import 'features/academic/terms.dart' show ControllerAcademicTerms;
@@ -25,9 +28,10 @@ import 'features/profile/profile.dart' show ControllerProfile;
 import 'features/refresh.dart' show ControllerRefresh;
 import 'features/schedule/import.dart' show ControllerScheduleImport;
 import 'features/schedule/widgets.dart' show ControllerScheduleWidgets;
-import 'lifecycle/actions.dart' show ControllerActions;
+import 'lifecycle/actions.dart' show ControllerLifecycleActions;
 import 'lifecycle/app_service.dart' show ControllerAppService;
 import 'lifecycle/diagnostics.dart' show ControllerDiagnostics;
+import 'reads/actions.dart' show ControllerReadActions;
 import 'reads/progressive.dart' show ControllerProgressive;
 import 'reads/readback.dart' show ControllerReadbackDispatch;
 import 'reads/session.dart' show ControllerScheduledSession;
@@ -44,11 +48,14 @@ import 'recovery/startup.dart' show ControllerOfflineStartup;
 import 'recovery/network.dart' show ControllerNetworkRecovery;
 import 'session/completion.dart' show ControllerAuthenticationCompletion;
 import 'session/authentication.dart' show ControllerAuthentication;
+import 'session/form_actions.dart' show ControllerFormActions;
 import 'session/interactive.dart' show ControllerInteractiveAuthentication;
 import 'session/logout.dart' show ControllerLocalData, ControllerLogout;
 import 'session/settings.dart' show ControllerSettings;
 import 'state/grade_baseline.dart';
+import 'state/read_scope.dart' show PendingFeatureRead;
 import 'state/state.dart' show ControllerState, LocalDataOwnerScope;
+import 'write/actions.dart' show ControllerWriteActions;
 import 'write/lifecycle.dart' show ControllerWriteLifecycle;
 import 'write/memory.dart' show ControllerWriteCache;
 import 'write/readback.dart' show ControllerWriteReadbacks;
@@ -98,7 +105,10 @@ class AppController extends ControllerState
         ControllerAuthenticationCompletion,
         ControllerSettings,
         ControllerInteractiveAuthentication,
-        ControllerActions {
+        ControllerLifecycleActions,
+        ControllerFormActions,
+        ControllerReadActions,
+        ControllerWriteActions {
   int _homeProjectionGeneration = 0;
 
   /// 本地投影可以与会话恢复并行，交付时仍核对账号和读取范围。
@@ -175,6 +185,29 @@ class AppController extends ControllerState
   }
 
   IhomeService? _ihomeService;
+
+  ReadHealthCloud? get healthCloudRead {
+    final backend = internalBackend;
+    if (backend is! HealthCloudBackend) return null;
+    final read = (backend as HealthCloudBackend).healthCloud;
+    if (read == null) return null;
+    final session = internalCaptureSessionScope();
+    return (year) => internalReadService(
+      RecoveryTarget.healthCloud,
+      DiagnosticOperation.healthCloudRead,
+      () {
+        if (!session.isCurrent) {
+          throw const UiError(
+            code: UbaaErrorCode.operationConflict,
+            title: '登录状态已变化',
+            message: '请重新打开健康云',
+          );
+        }
+        return read(year);
+      },
+    );
+  }
+
   UbaaBackend? _ihomeBackend;
   int? _ihomeEpoch;
   IhomeService? get ihomeService {
@@ -281,6 +314,15 @@ class AppController extends ControllerState
   int? _campusEpoch;
 
   /// “我的”页面的在线读取；账号、会话或路线代次变化后旧绑定失效。
+  /// SPOC 附件、我的提交与课件的读取和下载；按后端代次重建。
+  SpocFilesService? _spocFilesService;
+  //
+  SpocFilesService? get spocFilesService {
+    final backend = internalBackend;
+    if (backend is! SpocFilesBackend) return null;
+    return _spocFilesService ??= (backend as SpocFilesBackend).spocFiles;
+  }
+
   CampusAccountService? get campusAccountService {
     final backend = internalBackend;
     if (backend is! CampusAccountBackend) return null;
@@ -332,8 +374,11 @@ class AppController extends ControllerState
     return _financeService;
   }
 
+  final _signinStatusRead = PendingFeatureRead();
+
   AppController({
     required UbaaBackend backend,
+    bool privacyAccepted = true,
     BackendFactory? backendFactory,
     CredentialVault? credentialVault,
     LocalAccountStore? localAccountStore,
@@ -342,6 +387,7 @@ class AppController extends ControllerState
     void Function(ReadSchedulerTrace trace)? onReadSchedulerTrace,
   }) : super(
          backend: backend,
+         privacyAccepted: privacyAccepted,
          backendFactory: backendFactory,
          credentialVault: credentialVault,
          localAccountStore: localAccountStore,
@@ -349,6 +395,175 @@ class AppController extends ControllerState
          diagnostics: diagnostics,
          onReadSchedulerTrace: onReadSchedulerTrace,
        );
+}
+
+extension AppControllerLibraryLoans on AppController {
+  bool get canReadLibraryLoans => internalBackend is LibraryLoansBackend;
+
+  bool get canPrepareLibraryLoanRenew =>
+      internalBackend is LibraryLoanWriteBackend;
+
+  Future<List<LibraryLoan>> readLibraryLoans() {
+    final session = internalCaptureSessionScope();
+    final backend = session.backend;
+    if (backend is! LibraryLoansBackend) {
+      throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
+    }
+    return internalReadService(
+      RecoveryTarget.library,
+      DiagnosticOperation.read,
+      () {
+        if (!session.isCurrent) {
+          throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
+        }
+        return (backend as LibraryLoansBackend).readLibraryLoans();
+      },
+    );
+  }
+
+  /// 准备单本续借的一次性意图；准备本身不发送写请求。
+  ///
+  /// Core 按记录标识重新读取目标资格与写后核对基线。
+  Future<WriteIntent> prepareLibraryLoanRenew(String loanId) =>
+      internalUserSchoolAction(() async {
+        final backend = internalBackend;
+        if (backend is! LibraryLoanWriteBackend) {
+          throw const BackendException(UbaaErrorCode.unsupported);
+        }
+        final normalized = loanId.trim();
+        if (normalized.isEmpty || normalized.length > 256) {
+          throw const BackendException(UbaaErrorCode.invalidInput);
+        }
+        internalWriteCoordinator.ensureLibraryLoanCanPrepare(normalized);
+        return (backend as LibraryLoanWriteBackend).prepareLibraryLoanRenew(
+          loanId: normalized,
+        );
+      });
+}
+
+extension AppControllerSigninQr on AppController {
+  bool get canFetchSigninQr => internalBackend is SigninQrBackend;
+
+  bool get canCheckSigninStatus => internalBackend is SigninReadbackBackend;
+
+  Future<bool> checkSigninSigned(String courseId) async {
+    final target = courseId.trim();
+    if (target.isEmpty) {
+      throw const BackendException(UbaaErrorCode.invalidInput);
+    }
+    final result = await _signinStatusRead.joinOrStart(_readLatestSignin);
+    final item = result.details
+        .map((detail) => detail.presentation)
+        .whereType<SigninPresentation>()
+        .where((item) => item.actionTarget?.trim() == target)
+        .firstOrNull;
+    if (item == null) {
+      throw const BackendException(UbaaErrorCode.operationConflict);
+    }
+    return item.signStatus == 1;
+  }
+
+  Future<FeatureResult> _readLatestSignin() async {
+    const feature = FeatureId.signin;
+    final scope = internalCaptureReadScope();
+    final route = internalRoutePolicyGeneration;
+    bool current() =>
+        scope.isCurrent &&
+        internalPhase == AppPhase.home &&
+        internalAppForeground &&
+        !internalReadTransitionBlocked &&
+        route == internalRoutePolicyGeneration;
+    final backend = scope.backend;
+    if (backend is! SigninReadbackBackend) {
+      throw const BackendException(UbaaErrorCode.unsupported);
+    }
+    if (!current()) {
+      throw const BackendException(UbaaErrorCode.operationConflict);
+    }
+    final listContext = internalSnapshots[feature]?.readContext;
+    final homeRevision =
+        internalHomeDefaults[feature]?.readContext?.requestRevision;
+    final result = await internalScheduleAuxiliaryRead(
+      backend,
+      feature,
+      ReadPriority.urgent,
+      current,
+      (backend as SigninReadbackBackend).readSigninAfterWrite,
+    );
+    if (!current() ||
+        internalSnapshots[feature]?.readContext?.requestRevision !=
+            listContext?.requestRevision ||
+        internalHomeDefaults[feature]?.readContext?.requestRevision !=
+            homeRevision) {
+      throw const BackendException(UbaaErrorCode.operationConflict);
+    }
+    if (result.error case final error?) throw BackendException.fromUi(error);
+    final generation = internalNextFeatureGeneration(feature);
+    final query = listContext?.query;
+    final filterStatus = switch (query?.view) {
+      FeatureQueryView.signinPending => 0,
+      FeatureQueryView.signinCompleted => 1,
+      _ => null,
+    };
+    final visible = filterStatus == null
+        ? result
+        : _filterSignin(result, filterStatus);
+    internalAcceptHomeDefault(
+      feature,
+      result,
+      FeatureReadContext(requestRevision: generation),
+    );
+    internalApplyFeatureResultIfCurrent(
+      feature,
+      visible,
+      generation,
+      scope.session.lifecycle,
+      readContext: FeatureReadContext(
+        query: query,
+        requestRevision: generation,
+      ),
+    );
+    internalAgendaEpoch++;
+    internalNotify();
+    return result;
+  }
+
+  FeatureResult _filterSignin(FeatureResult result, int status) {
+    final details = result.details
+        .where(
+          (item) =>
+              (item.presentation as SigninPresentation).signStatus == status,
+        )
+        .toList(growable: false);
+    if (details.isEmpty)
+      return FeatureResult.empty(resolvedRoute: result.resolvedRoute);
+    final label = status == 1 ? '已上课' : '未上课';
+    return FeatureResult.success(
+      summary: '${details.length}门${label}课程',
+      details: details,
+      resolvedRoute: result.resolvedRoute,
+    );
+  }
+
+  Future<SigninQr> fetchSigninQr(String courseId, Duration offset) async {
+    final scope = internalLocalDataOwnerScope;
+    scope.checkCurrent();
+    final backend = internalBackend;
+    if (backend is! SigninQrBackend) {
+      throw const BackendException(UbaaErrorCode.unsupported);
+    }
+    final route = internalRoutePolicyGeneration;
+    final value = await (backend as SigninQrBackend).fetchSigninQr(
+      courseId,
+      offset,
+    );
+    scope.checkCurrent();
+    if (!identical(internalBackend, backend) ||
+        route != internalRoutePolicyGeneration) {
+      throw const BackendException(UbaaErrorCode.operationConflict);
+    }
+    return value;
+  }
 }
 
 extension AppControllerLockDisplay on AppController {

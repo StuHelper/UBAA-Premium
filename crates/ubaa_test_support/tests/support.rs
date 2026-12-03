@@ -77,6 +77,7 @@ fn auth_fixtures_are_synthetic_and_sanitized() {
 fn readonly_fixtures_are_synthetic_and_sanitized() {
     let names = [
         "agenda_school.json",
+        "campus-network-required.html",
         "schedule-terms.json",
         "schedule-weeks.json",
         "schedule-week.json",
@@ -87,6 +88,7 @@ fn readonly_fixtures_are_synthetic_and_sanitized() {
         "classroom.json",
         "spoc-page.json",
         "spoc-detail.json",
+        "spoc-detail-files.json",
         "judge-courses.html",
         "judge-assignments.html",
         "judge-detail.html",

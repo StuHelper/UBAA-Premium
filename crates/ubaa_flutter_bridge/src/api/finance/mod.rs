@@ -13,6 +13,9 @@ pub struct BridgeFinanceIncome {
     pub id: String,
     pub project: Option<String>,
     pub description: Option<String>,
+    pub department: Option<String>,
+    pub project_code: Option<String>,
+    pub project_name: Option<String>,
     pub amount_cents: Option<i64>,
     pub tax_cents: Option<i64>,
     pub paid_cents: Option<i64>,
@@ -27,6 +30,9 @@ impl From<core::FinanceIncome> for BridgeFinanceIncome {
             id: v.id,
             project: v.project,
             description: v.description,
+            department: v.department,
+            project_code: v.project_code,
+            project_name: v.project_name,
             amount_cents: v.amount_cents,
             tax_cents: v.tax_cents,
             paid_cents: v.paid_cents,
@@ -70,7 +76,7 @@ impl BridgeClient {
     pub async fn finance_incomes(&self) -> Result<BridgeFinanceResult, BridgeError> {
         catch_panic(async {
             let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .finance_incomes()
                 .await
@@ -88,7 +94,7 @@ impl BridgeClient {
     ) -> Result<BridgeFinanceRefresh, BridgeError> {
         catch_panic(async {
             let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             self.ensure_recovery_allowed().await?;
             let value = client
                 .refresh_cached_finance(&cache.cache)

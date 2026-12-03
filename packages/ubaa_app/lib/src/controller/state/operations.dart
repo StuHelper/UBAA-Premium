@@ -28,6 +28,7 @@ abstract class ControllerOperations extends ChangeNotifier {
   Future<CacheUsageSummary> cacheUsage({required String accountId});
   Future<CacheClearOutcome> clearBusinessCache({required String accountId});
   SessionRecoveryStatus recoveryStatusFor(FeatureId feature);
+  Future<bool> rebuildBackend();
 
   Future<void> recoverSession({
     FeatureId feature = FeatureId.schedule,
@@ -312,7 +313,10 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   void internalEndOperationTransition(ControllerActivity activity);
   @internal
-  void internalReplaceWriteCoordinator(UbaaBackend backend);
+  void internalReplaceWriteCoordinator(
+    UbaaBackend backend, {
+    bool sameSession = false,
+  });
   @internal
   Future<WriteCommitResult> internalCommitWriteWithBackend(
     UbaaBackend backend,
@@ -335,6 +339,7 @@ abstract class ControllerOperations extends ChangeNotifier {
 
   @internal
   Future<void> internalLoadWriteReadbacks({bool force = false});
+  bool internalReadbackCurrent(UbaaBackend backend, String account, int epoch);
   @internal
   Future<void> internalDismissControllerReadback(String id);
   @internal
@@ -350,6 +355,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     DiagnosticInitializationStage? initializationStage,
     Duration? latency,
     String? relatedIssueId,
+    int? recoveryAttempts,
   });
   @internal
   Future<void> internalRecordAppOpen();
@@ -399,6 +405,11 @@ abstract class ControllerOperations extends ChangeNotifier {
   });
   @internal
   bool internalRecoveryIsCurrent(int epoch);
+  @internal
+  Future<bool> internalEndDisposedCurrentSession(
+    UbaaBackend backend,
+    bool Function() current,
+  );
   @internal
   Future<ControllerRecoveryResult?> internalPerformSessionRecovery(
     RecoveryRequest request, {
@@ -529,7 +540,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     required bool publishReusedSession,
   });
   @internal
-  Future<UserSummary?> internalRecoverRequiredProfile(
+  Future<RecoveryResult?> internalRecoverRequiredProfile(
     RequiredSessionBackend backend,
     FeatureId feature,
     int epoch,

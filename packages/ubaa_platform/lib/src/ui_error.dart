@@ -99,16 +99,13 @@ class UiErrorMapper {
   const UiErrorMapper();
 
   /// 根据 Core 稳定错误字段生成 UI 错误。
-  UiError fromCore(
-    CoreErrorPayload payload, {
-    String? feature,
-    bool includeTechnicalDetail = false,
-  }) {
+  UiError fromCore(CoreErrorPayload payload, {String? feature}) {
     final code = _parseCode(payload.code);
+    final kind = kindOf(payload);
     final template = code == UbaaErrorCode.outcomeUnknown
         ? _templateFor(code)
         : _authTemplate(payload.authReason) ??
-              _diagnosticTemplate(code, payload.diagnostic?.reason) ??
+              _diagnosticTemplate(code, kind, payload.diagnostic) ??
               _templateFor(code);
     final retryable =
         code == UbaaErrorCode.outcomeUnknown ||
@@ -116,7 +113,7 @@ class UiErrorMapper {
         ? false
         : payload.retryable ?? _defaultRetryable(code);
     final issueId = _safeIssueId(payload.issueId);
-    // 保留参数供旧调用方编译；原始 message 无法证明安全，不再保留。
+    // 原始 message 无法证明安全，不予保留。
     // 排障改用有界 LocalDiagnostics 的类型、阶段和源码位置。
     // `feature` 只用于调用方上下文；绝不拼进可能含个人数据的错误文本。
     // 保留参数是为了让页面层可以统一传入功能标识，而不改变稳定文案。
@@ -133,7 +130,7 @@ class UiErrorMapper {
       actionLabel: template.actionLabel,
       retryable: retryable,
       issueId: issueId,
-      kind: kindOf(payload),
+      kind: kind,
       resolvedRoute: payload.resolvedRoute,
       authStage: payload.authStage,
       authReason: payload.authReason,
@@ -142,15 +139,8 @@ class UiErrorMapper {
   }
 
   /// 解析 Core 错误对象或当前 schema-v10（兼容历史版本）envelope。
-  UiError fromJson(
-    Object? value, {
-    String? feature,
-    bool includeTechnicalDetail = false,
-  }) => fromCore(
-    CoreErrorPayload.fromJson(value),
-    feature: feature,
-    includeTechnicalDetail: includeTechnicalDetail,
-  );
+  UiError fromJson(Object? value, {String? feature}) =>
+      fromCore(CoreErrorPayload.fromJson(value), feature: feature);
 
   /// 把平台异常转换为稳定 UI 错误；不保留异常正文。
   UiError fromException(Object error, {String? feature}) {
@@ -188,6 +178,14 @@ class UiErrorMapper {
         message: '无法读取本机保存的登录信息，请手动登录',
       );
     }
+    if (error is MaterialTransactionUnrecoverable) {
+      return UiError(
+        code: UbaaErrorCode.internalError,
+        kind: UiErrorKind.internal,
+        title: '本地安全数据无法恢复',
+        message: error.toString(),
+      );
+    }
     if (error is SecureMaterialException) {
       return const UiError(
         code: UbaaErrorCode.internalError,
@@ -218,7 +216,6 @@ UiError mapCoreError({
   String? message,
   String? issueId,
   String? feature,
-  bool includeTechnicalDetail = false,
   ConnectionMode? resolvedRoute,
 }) => UiErrorMapper().fromCore(
   CoreErrorPayload(
@@ -230,19 +227,11 @@ UiError mapCoreError({
     resolvedRoute: resolvedRoute,
   ),
   feature: feature,
-  includeTechnicalDetail: includeTechnicalDetail,
 );
 
 /// 从 JSON/CLI envelope 生成 UI 错误。
-UiError mapCoreErrorJson(
-  Object? value, {
-  String? feature,
-  bool includeTechnicalDetail = false,
-}) => UiErrorMapper().fromJson(
-  value,
-  feature: feature,
-  includeTechnicalDetail: includeTechnicalDetail,
-);
+UiError mapCoreErrorJson(Object? value, {String? feature}) =>
+    UiErrorMapper().fromJson(value, feature: feature);
 
 /// 从平台异常生成 UI 错误。
 UiError mapExceptionToUiError(Object error, {String? feature}) =>
@@ -373,7 +362,7 @@ bool _defaultRetryable(UbaaErrorCode code) => switch (code) {
   ),
   UbaaErrorCode.upstreamChanged => (
     title: '暂时无法完成操作',
-    message: '应用无法处理学校返回的信息，请复制诊断信息反馈',
+    message: '应用无法处理学校返回的信息，请到「设置 › 诊断信息」分享完整诊断',
     actionLabel: null,
   ),
   UbaaErrorCode.parseError => (
@@ -478,8 +467,32 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
 
 ({String title, String message, String? actionLabel})? _diagnosticTemplate(
   UbaaErrorCode code,
-  String? reason,
-) => switch ((code, reason)) {
+  UiErrorKind kind,
+  ErrorDiagnostic? diagnostic,
+) => switch ((code, diagnostic?.reason)) {
+  (UbaaErrorCode.invalidInput, 'spoc_file_changed') => (
+    title: '文件已变化',
+    message: '请重新选择文件并准备提交',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.permissionDenied, 'library_webvpn_unsupported') => (
+    title: '当前连接方式不支持图书馆借阅',
+    message: '图书馆借阅暂不支持 WebVPN，请切换为自动或直连',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.invalidInput, 'library_renew_unavailable') => (
+    title: '当前不可续借',
+    message: '这本书当前不可续借，请刷新后查看借阅记录',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.operationConflict, 'library_renew_changed') => (
+    title: '续借目标已变化',
+    message: '续借目标已变化，请刷新后重试',
+    actionLabel: '刷新',
+  ),
+  (UbaaErrorCode.timeout, _)
+      when kind == UiErrorKind.internal && diagnostic?.isCacheBusy == true =>
+    (title: '本机缓存暂时繁忙', message: '本机缓存正在使用，请稍后重试', actionLabel: '重试'),
   (UbaaErrorCode.businessUnavailable, 'outside_reservation_hours') => (
     title: '预约暂不可用',
     message: '当前无法预约，请稍后刷新',
@@ -492,7 +505,7 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   ),
   (UbaaErrorCode.permissionDenied, 'http_forbidden') => (
     title: '学校服务拒绝访问',
-    message: '请核对当前连接方式；若仍无法访问，可导出诊断报告反馈',
+    message: '请核对当前连接方式；若仍无法访问，请到「设置 › 诊断信息」分享完整诊断',
     actionLabel: null,
   ),
   _ => null,
@@ -503,7 +516,7 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
 ) => switch (reason) {
   AuthFailureReason.identityMismatch => (
     title: '登录身份核对失败',
-    message: '学校返回的身份与本次登录账号不匹配，请重新登录；若仍失败，请复制诊断信息反馈',
+    message: '学校返回的身份与本次登录账号不匹配，请重新登录；若仍失败，请通过「诊断信息」分享完整诊断',
     actionLabel: null,
   ),
   AuthFailureReason.captchaExpired => (
@@ -518,17 +531,17 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   ),
   AuthFailureReason.loginPageInvalid => (
     title: '无法识别登录页面',
-    message: '应用无法处理当前登录页面，请复制诊断信息反馈',
+    message: '应用无法处理当前登录页面，请通过「诊断信息」分享完整诊断',
     actionLabel: null,
   ),
   AuthFailureReason.redirectInvalid => (
     title: '登录跳转异常',
-    message: '登录跳转未能完成，请复制诊断信息反馈',
+    message: '登录跳转未能完成，请通过「诊断信息」分享完整诊断',
     actionLabel: null,
   ),
   AuthFailureReason.identityResponseInvalid => (
     title: '无法确认登录身份',
-    message: '学校返回的身份信息无法核验，请复制诊断信息反馈',
+    message: '学校返回的身份信息无法核验，请通过「诊断信息」分享完整诊断',
     actionLabel: null,
   ),
   null => null,

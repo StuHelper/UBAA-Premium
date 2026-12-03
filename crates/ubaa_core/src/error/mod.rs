@@ -83,6 +83,8 @@ pub struct UbaaError {
     diagnostic: Box<ErrorDiagnostic>,
     #[serde(skip)]
     auth_diagnostic: Option<AuthDiagnostic>,
+    #[serde(skip)]
+    private_display_message: Option<String>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -135,15 +137,108 @@ impl fmt::Debug for UbaaError {
 }
 
 impl UbaaError {
+    pub(crate) fn campus_network_required(status: u16) -> Self {
+        Self::new(
+            ErrorCode::NetworkError,
+            ErrorKind::Network,
+            false,
+            "该服务当前仅限校园网访问，可切换到 WebVPN 后重试",
+        )
+        .with_diagnostic("network", "campus_network_required")
+        .with_http_status(status)
+    }
+
+    pub(crate) fn campus_network_unattempted(status: u16) -> Self {
+        Self::new(
+            ErrorCode::NetworkError,
+            ErrorKind::Network,
+            false,
+            "未发送：该服务当前仅限校园网访问，可切换到 WebVPN 后重试",
+        )
+        .with_diagnostic("network", "campus_network_required")
+        .with_http_status(status)
+    }
+
+    pub(crate) fn write_unattempted() -> Self {
+        Self::new(
+            ErrorCode::NetworkError,
+            ErrorKind::Network,
+            false,
+            "未尝试：前一项结果待核对，本批次已停止",
+        )
+        .with_diagnostic("write", "operation_not_attempted")
+    }
+
+    pub(crate) fn campus_network_write_unknown(status: u16) -> Self {
+        Self::new(
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
+            false,
+            "结果未知，请先刷新核对；该服务当前仅限校园网访问",
+        )
+        .with_diagnostic("network", "campus_network_required")
+        .with_http_status(status)
+    }
+
+    pub(crate) fn is_campus_network_required(&self) -> bool {
+        self.diagnostic.reason.as_deref() == Some("campus_network_required")
+    }
+
+    pub(crate) fn facade_retryable(&self) -> bool {
+        self.retryable && !self.is_campus_network_required()
+    }
+
+    pub(crate) fn for_facade(mut self) -> Self {
+        self.retryable = self.facade_retryable();
+        self
+    }
+
     /// 返回与展示文案分离的安全诊断信息。
     #[must_use]
     pub fn diagnostic(&self) -> &ErrorDiagnostic {
         &self.diagnostic
     }
 
+    /// 仅提供给当前操作页面；不得放入通用错误、诊断或导出。
+    #[must_use]
+    pub fn private_display_message(&self) -> Option<&str> {
+        self.private_display_message.as_deref()
+    }
+
+    pub(crate) fn with_private_display_message(mut self, message: String) -> Self {
+        self.private_display_message = Some(message);
+        self
+    }
+
     pub(crate) fn with_diagnostic(mut self, stage: &'static str, reason: &'static str) -> Self {
         self.diagnostic.stage = Some(stage.into());
         self.diagnostic.reason = Some(reason.into());
+        self
+    }
+
+    /// 字段名必须来自源码常量，只导出预期类型与实际类型，不保留字段值。
+    pub(crate) fn with_json_field(
+        mut self,
+        field: &'static str,
+        expected: &'static str,
+        value: Option<&serde_json::Value>,
+    ) -> Self {
+        use serde_json::Value;
+        let actual = match value {
+            None => "missing",
+            Some(Value::Null) => "null",
+            Some(Value::Bool(_)) => "boolean",
+            Some(Value::Number(_)) => "number",
+            Some(Value::String(s)) if s.is_empty() => "empty_string",
+            Some(Value::String(_)) => "string",
+            Some(Value::Array(_)) => "array",
+            Some(Value::Object(_)) => "object",
+        };
+        self.diagnostic.stage.get_or_insert_with(|| "parse".into());
+        self.diagnostic.reason = Some(format!(
+            "{}_expected_{expected}_got_{actual}",
+            field.to_ascii_lowercase()
+        ));
         self
     }
 
@@ -217,6 +312,7 @@ impl UbaaError {
         self
     }
 
+    #[track_caller]
     pub(crate) fn network_changed() -> Self {
         Self {
             cause: Some(ErrorCause::NetworkChanged),
@@ -226,6 +322,7 @@ impl UbaaError {
                 false,
                 "网络已变化，读取已取消",
             )
+            .with_diagnostic("network", "network_revision_changed")
         }
     }
 
@@ -263,12 +360,29 @@ impl UbaaError {
         message: &'static str,
         body: &[u8],
     ) -> Self {
-        if error.is_data() {
-            Self::upstream_changed(message).with_diagnostic("parse", "response_shape_invalid")
+        let result = if error.is_data() {
+            Self::upstream_changed(message)
         } else {
-            Self::parse_error(message).with_diagnostic("parse", "json_invalid")
-        }
-        .with_response(body, None)
+            Self::parse_error(message)
+        };
+        result.with_json_error(error, body)
+    }
+
+    /// 为已有错误补充 JSON 解码上下文，保留调用方的错误码与重试语义。
+    pub(crate) fn with_json_error(mut self, error: &serde_json::Error, body: &[u8]) -> Self {
+        self = self
+            .with_diagnostic(
+                "parse",
+                if error.is_data() {
+                    "response_shape_invalid"
+                } else {
+                    "json_invalid"
+                },
+            )
+            .with_response(body, None);
+        self.diagnostic.json_line = Some(error.line());
+        self.diagnostic.json_column = Some(error.column());
+        self
     }
 
     /// 构造认证要求错误。
@@ -376,6 +490,20 @@ impl UbaaError {
         )
         .with_initialization_failure(InitializationFailure::ResourceBusy)
     }
+
+    /// 构造由本地缓存锁占用导致的可重试错误。
+    #[track_caller]
+    #[must_use]
+    pub fn cache_busy() -> Self {
+        Self::new(
+            ErrorCode::Timeout,
+            ErrorKind::Internal,
+            true,
+            crate::cache::CacheError::Busy.to_string(),
+        )
+        .with_diagnostic("cache", "cache_busy")
+    }
+
     /// 构造安全的 Core 错误。
     #[track_caller]
     pub fn new(
@@ -392,13 +520,15 @@ impl UbaaError {
             diagnostic: Box::new(ErrorDiagnostic::at(std::panic::Location::caller())),
             cause: None,
             auth_diagnostic: None,
+            private_display_message: None,
         }
     }
 
+    #[track_caller]
     pub(crate) fn agenda_creation_route_changed() -> Self {
         let mut error = Self::invalid_input("日程同步路线已变化，请重新拉取并确认");
         error.cause = Some(ErrorCause::AgendaCreationRouteChanged);
-        error
+        error.with_diagnostic("route", "route_revision_changed")
     }
 
     pub(crate) const fn is_agenda_creation_route_changed(&self) -> bool {
@@ -413,7 +543,7 @@ impl UbaaError {
                 ErrorCode::PermissionDenied,
                 ErrorKind::Input,
                 false,
-                "北航云盘 WebVPN 完整链路尚缺协议证据，请选择 Direct 路线",
+                "云盘 WebVPN 完整链路尚缺协议证据，请选择 Direct 路线",
             )
             .with_diagnostic("route", "route_unverified")
         }
@@ -423,6 +553,18 @@ impl UbaaError {
         matches!(self.cause, Some(ErrorCause::BhpanRouteUnverified))
     }
 
+    #[track_caller]
+    pub(crate) fn library_webvpn_unsupported() -> Self {
+        Self::new(
+            ErrorCode::PermissionDenied,
+            ErrorKind::Input,
+            false,
+            "图书馆借阅暂不支持 WebVPN，请切换为自动或直连",
+        )
+        .with_diagnostic("route", "library_webvpn_unsupported")
+    }
+
+    #[track_caller]
     pub(crate) fn session_conflict() -> Self {
         Self {
             cause: Some(ErrorCause::SessionConflict),
@@ -432,9 +574,11 @@ impl UbaaError {
                 true,
                 "local session changed in another process",
             )
+            .with_diagnostic("session", "session_revision_changed")
         }
     }
 
+    #[track_caller]
     pub(crate) fn client_closed() -> Self {
         Self {
             cause: Some(ErrorCause::ClientClosed),
@@ -444,6 +588,7 @@ impl UbaaError {
                 false,
                 "client handle is closed",
             )
+            .with_diagnostic("lifecycle", "client_closed")
         }
     }
     /// 此错误是否由本进程句柄普通关闭产生。
@@ -451,6 +596,7 @@ impl UbaaError {
     pub fn is_client_closed(&self) -> bool {
         self.cause == Some(ErrorCause::ClientClosed)
     }
+    #[track_caller]
     pub(crate) fn shared_account_conflict() -> Self {
         Self {
             cause: Some(ErrorCause::SharedAccountConflict),
@@ -460,6 +606,7 @@ impl UbaaError {
                 false,
                 "shared account authority was revoked",
             )
+            .with_diagnostic("session", "shared_account_conflict")
         }
     }
     /// 此错误是否由本机共享身份的固定版本检查产生。
@@ -505,6 +652,24 @@ mod tests {
                 "local session changed in another process",
             )
             .is_session_conflict()
+        );
+    }
+
+    #[test]
+    fn 校园网提示按发送边界区分确定失败与未知结果() {
+        let before_send = UbaaError::campus_network_required(200);
+        assert_eq!(before_send.code, ErrorCode::NetworkError);
+        assert!(!before_send.retryable);
+        assert_eq!(
+            before_send.diagnostic().reason.as_deref(),
+            Some("campus_network_required")
+        );
+        let after_send = UbaaError::campus_network_write_unknown(200);
+        assert_eq!(after_send.code, ErrorCode::OutcomeUnknown);
+        assert!(!after_send.retryable);
+        assert_eq!(
+            after_send.diagnostic().reason.as_deref(),
+            Some("campus_network_required")
         );
     }
 

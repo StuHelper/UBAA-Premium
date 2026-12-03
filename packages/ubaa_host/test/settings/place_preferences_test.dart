@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/privacy.dart';
 
 void main() {
   testWidgets('宿主恢复地点、保存、清账号并保留设备主题和其他账号', (tester) async {
@@ -26,7 +27,7 @@ void main() {
       await tester.pumpAndSettle();
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(shell.placePreferences, {UiPlaceKeys.libbookLibrary: '合成馆'});
-      expect(shell.themeMode, ThemeMode.dark);
+      expect(shell.appearance.themeMode, ThemeMode.dark);
       await shell.onSavePlacePreference!(UiPlaceKeys.libbookArea, '合成分区');
       expect((await places.read('fixture'))[UiPlaceKeys.libbookArea], '合成分区');
       await shell.onSavePlacePreference!('未知键', '拒绝值');
@@ -59,7 +60,7 @@ class _Backend extends DemoBackend {
 }
 
 class _Preferences implements PreferenceValues {
-  final delegate = MemoryPreferenceValues();
+  final delegate = acceptedPrivacyPreferences();
   bool fail = false;
   @override
   Future<String?> read(String key) => delegate.read(key);

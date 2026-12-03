@@ -13,6 +13,7 @@ import 'campus.dart';
 import 'cloud_print.dart';
 import 'command.dart';
 import 'finance.dart';
+import 'health_cloud.dart';
 import 'ihome.dart';
 import 'initialization.dart';
 import 'interactive_auth.dart';
@@ -36,6 +37,7 @@ import 'offline_ygdk.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
 import 'read/graduate.dart';
+import 'read/spoc_files.dart';
 import 'recovery.dart';
 import 'recovery/control.dart';
 import 'schedule_import.dart';
@@ -43,8 +45,9 @@ import 'sensitive.dart';
 import 'shared_account.dart';
 import 'write.dart';
 import 'write/cache.dart';
+import 'write/spoc.dart';
 
-// These functions are ignored because they are not marked as `pub`: `catch_panic`, `disposed_error`, `from_core`, `from_core`, `from_routed`, `local`, `map_login_outcome`, `map_preparation`, `map_profile`, `map_route_login`, `map_route`, `map_safe_error`, `panic_error`
+// These functions are ignored because they are not marked as `pub`: `catch_panic`, `disposed_error`, `from_core`, `from_core`, `from_routed`, `local_diagnostic`, `local`, `map_login_outcome`, `map_preparation`, `map_profile`, `map_route_login`, `map_route`, `map_safe_error`, `panic_error`, `with_diagnostic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
@@ -112,11 +115,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String term,
   });
 
-  /// 校验持久化认证状态。
+  /// 校验本机持有的会话。
   ///
   /// # Errors
-  ///
-  /// 客户端已销毁或 Core 无法读取认证状态时返回安全错误。
+  /// 认证状态无法读取时返回安全错误。
   Future<BridgeLoginOutcome> authStatus();
 
   /// 无缓存时也按已知本机账号核对身份，并在每个业务请求后让位。
@@ -483,6 +485,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String date,
   });
 
+  /// 清除设置中的业务会话缓存和派生读组。
+  Future<void> clearBusinessSessionCache();
+
   Future<List<BridgeError?>> cloudPrintDelete({
     required bool scans,
     required List<String> ids,
@@ -512,8 +517,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   /// # Errors
   /// 身份凭证已消费或不属于当前认证代次时返回错误。
-  /// # Panics
-  /// 命令状态锁被其他线程的 panic 污染时终止。
   Future<String> commandLoginUsername({
     required BridgeCommandLoginIdentity identity,
   });
@@ -531,8 +534,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   /// # Errors
   /// 身份凭证已消费或认证代次已变化时返回错误。
-  /// # Panics
-  /// 命令状态锁被其他线程的 panic 污染时终止。
   Future<void> consumeCommandLoginIdentity({
     required BridgeCommandLoginIdentity identity,
   });
@@ -558,6 +559,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeAgendaSyncService service,
     required BridgeAgendaTime now,
     required BridgeAgendaSyncScope scope,
+  });
+
+  /// 在线读取当前账号、当前路线的完整当前借阅范围。
+  Future<BridgeLibraryLoansResult> currentLibraryLoans();
+
+  Future<BridgePinnedLibraryLoans> currentLibraryLoansOnRoute({
+    required BridgeConnectionMode route,
   });
 
   /// 放弃一个尚未提交的写入意图。
@@ -628,6 +636,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeSharedAccount scope,
   });
 
+  /// 用户主动分享完整诊断时读取原始响应；不得用于遥测或普通错误展示。
+  String exportRawDiagnostics();
+
   Future<BridgeFinanceRefresh> financeCached({
     required BridgeOfflineCache cache,
   });
@@ -637,6 +648,19 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedGrades> grades({required String term});
 
   Future<BridgeRoutedGradeOverview> gradesOverview();
+
+  /// 查看是否存在可恢复的本机会话，不访问网络。
+  ///
+  /// # Errors
+  ///
+  /// 客户端已销毁时返回安全错误。
+  Future<bool> hasSavedSession();
+
+  /// 读取某个年份或网站当前的体测页面。
+  ///
+  /// # Errors
+  /// 会话未就绪或站点读取失败。
+  Future<BridgeHealthCloudPage> healthCloudPage({String? year});
 
   /// 读取在线内容并持久化只读投影；既有学校写意图阻止隐式恢复。
   ///
@@ -988,6 +1012,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeLibbookReserveRequest request,
   });
 
+  Future<BridgeWriteIntent> prepareLibraryLoanRenew({
+    required BridgeLibraryLoanRenewRequest request,
+  });
+
   /// 准备两条路线的登录页状态。
   ///
   /// # Errors
@@ -997,6 +1025,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BridgeWriteIntent> prepareSigninPerform({
     required BridgeSigninPerformRequest request,
+  });
+
+  Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
+    required BridgeSpocSubmitAction action,
+    required String path,
+    required BridgeBhpanTransfer transfer,
   });
 
   Future<BridgeWriteIntent> prepareYgdkSubmit({
@@ -1087,6 +1121,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeRoutePolicy policy,
   });
 
+  Future<BridgeRoutedSigninQr> signinQr({
+    required String courseId,
+    required int offsetMs,
+  });
+
   Future<BridgeRoutedSigninClasses> signinToday();
 
   Future<BridgePinnedSigninClasses> signinTodayOnRoute({
@@ -1098,6 +1137,25 @@ abstract class BridgeClient implements RustOpaqueInterface {
   });
 
   Future<BridgeRoutedSpocAssignments> spocAssignments();
+
+  Future<BridgeRoutedSpocCourseFiles> spocCourseFiles({
+    required String courseId,
+    String? folderId,
+  });
+
+  Future<BridgeRoutedSpocCourses> spocCourses();
+
+  Future<BridgeRoutedSpocDownload> spocDownloadAssignmentFile({
+    required String fileId,
+    String? fileName,
+    required String destPath,
+  });
+
+  Future<BridgeRoutedSpocDownload> spocDownloadCourseFile({
+    required String id,
+    required String name,
+    required String destPath,
+  });
 
   /// 按各路线独立句柄提交答案；成功路线不会再次收到凭据。
   ///

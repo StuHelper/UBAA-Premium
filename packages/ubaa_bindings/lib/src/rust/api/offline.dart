@@ -20,6 +20,7 @@ import 'offline_ygdk.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'read.dart';
 import 'read/graduate.dart';
+import 'read/spoc_files.dart';
 import 'shared_account.dart';
 import 'write.dart';
 import 'write/readback.dart';
@@ -488,6 +489,7 @@ enum BridgeCacheFailure {
   inactive,
   superseded,
   capacity,
+  busy,
 }
 
 /// 已保存的希冀待办摘要，筛选范围与取得时间均保留。

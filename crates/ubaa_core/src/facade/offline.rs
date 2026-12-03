@@ -16,6 +16,7 @@ use std::{
 mod grade_baseline;
 mod refresh;
 pub use refresh::CachedRefresh;
+pub(super) use refresh::SharedProjection;
 
 /// 开始一次可降级保存的缓存读取。
 ///
@@ -344,6 +345,8 @@ impl OfflineCache {
 pub struct OfflineRefresh<T> {
     pub data: T,
     pub resolution: RouteResolution,
+    /// 用于业务会话写回的实际在线路线；未接入写回或本轮未在线读取时为空。
+    pub online_route: Option<ConnectionMode>,
     pub scope: CacheScope,
     pub fetched_at: i64,
     pub save_error: Option<CacheError>,
@@ -389,9 +392,15 @@ impl UbaaClient {
         );
         let data = refresh.read_result(self.finish_routed(resolution, read))?;
         refresh
-            .finish(data, true, |data| {
-                CachePayload::JudgeSummaries(data.clone())
-            })
+            .finish_shared(
+                data,
+                true,
+                |data| CachePayload::JudgeSummaries(data.clone()),
+                |payload| match payload {
+                    CachePayload::JudgeSummaries(items) => Ok(items),
+                    _ => Err(CacheError::Corrupt),
+                },
+            )
             .map(|value| value.result)
     }
 
@@ -425,7 +434,15 @@ impl UbaaClient {
         );
         let data = refresh.read_result(self.finish_routed(resolution, read))?;
         refresh
-            .finish(data, true, |data| CachePayload::Today(data.clone()))
+            .finish_shared(
+                data,
+                true,
+                |data| CachePayload::Today(data.clone()),
+                |payload| match payload {
+                    CachePayload::Today(items) => Ok(items),
+                    _ => Err(CacheError::Corrupt),
+                },
+            )
             .map(|value| value.result)
     }
 }

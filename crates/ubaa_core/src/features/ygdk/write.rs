@@ -226,6 +226,7 @@ pub(super) fn parse_submit_result(body: &str) -> Result<YgdkClockinSubmitResult>
     })
 }
 
+#[track_caller]
 fn invalid_input(message: &str) -> UbaaError {
     UbaaError::new(ErrorCode::InvalidInput, ErrorKind::Input, false, message)
 }
@@ -242,6 +243,9 @@ fn authority_error() -> UbaaError {
 }
 
 fn sanitize_authority_error(mut error: UbaaError) -> UbaaError {
+    if error.is_campus_network_required() {
+        return error;
+    }
     let safe_message = match error.code {
         ErrorCode::UpstreamChanged => "阳光打卡提交资格核对响应无效",
         ErrorCode::NetworkError => "阳光打卡资格核对网络请求失败",

@@ -26,7 +26,8 @@ impl UbaaClient {
     /// 身份核对后沿原协议读取，保留当前固定任务范围，部分结果不替换旧完整集合。
     ///
     /// # Errors
-    /// 原认证/业务失败保持分类；账号不符、退出和请求被替代不可降级。
+    /// 原认证/业务失败保持分类；账号不符、退出、清理和已失效的本机任务终止读取。
+    /// 同范围的仓库竞争可复用持久结果，或仅重试一次已收齐内容的本地保存。
     pub async fn refresh_cached_evaluation(
         &mut self,
         cache: &OfflineCache,
@@ -39,6 +40,7 @@ impl UbaaClient {
                     result: OfflineRefresh {
                         data: batch.data,
                         resolution: batch.resolution,
+                        online_route: None,
                         scope: CacheScope {
                             route: batch.resolution.mode,
                             query: CacheQuery::EvaluationCurrent,
@@ -46,6 +48,7 @@ impl UbaaClient {
                         fetched_at: batch.fetched_at,
                         save_error: batch.save_error,
                     },
+                    online_routes: Vec::new(),
                     complete: batch.complete,
                     publication: batch.publication,
                 });

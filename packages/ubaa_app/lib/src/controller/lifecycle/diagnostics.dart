@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 import '../../contracts/app_service.dart';
+import '../../contracts/backend.dart';
 import '../error_mapper.dart';
 import '../state/state.dart';
 
@@ -30,6 +31,7 @@ mixin ControllerDiagnostics on ControllerState {
     DiagnosticInitializationStage? initializationStage,
     Duration? latency,
     String? relatedIssueId,
+    int? recoveryAttempts,
   }) {
     final error = UbaaErrorMapper.fromObject(cause);
     if (internalDisposed) return error;
@@ -43,8 +45,10 @@ mixin ControllerDiagnostics on ControllerState {
         fileIndex: fileIndex,
         initializationStage: initializationStage,
         latency: latency,
-        cause: cause,
+        cause: cause is BackendException ? error : cause,
         relatedIssueId: relatedIssueId,
+        requestedPolicy: internalLoginForm.routePolicy,
+        recoveryAttempts: recoveryAttempts,
         stackTrace: stackTrace,
       );
       if (telemetrySource(stackTrace) case final source?
@@ -67,14 +71,15 @@ mixin ControllerDiagnostics on ControllerState {
               view.telemetryEnabled &&
               view.consent == AppServiceConsent.agreed
         : internalTelemetry.enabled;
-    if (_started || !enabled || internalDisposed) return;
+    if (_started || !enabled || internalDisposed || !internalPrivacyAccepted)
+      return;
     _started = true;
     await internalTrackTelemetry(TelemetryEvents.appStarted);
   }
 
   @internal
   void internalRecordColdStart() {
-    if (_coldStart || internalDisposed) return;
+    if (_coldStart || internalDisposed || !internalPrivacyAccepted) return;
     _coldStart = true;
     _timing(TelemetryMetrics.coldStart, 'app', null, _startup.elapsed);
   }
@@ -235,6 +240,9 @@ mixin ControllerDiagnostics on ControllerState {
     }
   }
 
+  void recordFeatureOpened(String feature) =>
+      _counter(TelemetryEvents.featureOpened, feature);
+
   void _counter(
     String event,
     String feature, {
@@ -298,7 +306,7 @@ mixin ControllerDiagnostics on ControllerState {
     String event, {
     Map<String, Object?> properties = const {},
   }) async {
-    if (internalDisposed) return;
+    if (internalDisposed || !internalPrivacyAccepted) return;
     final epoch = internalLifecycleEpoch;
     final backend = internalBackend;
     void failed() {

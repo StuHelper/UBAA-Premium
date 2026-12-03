@@ -1,7 +1,6 @@
-import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../shared/when.dart' show uiDay;
+import '../../shared/when.dart' show uiCampusNow, uiDay, uiParseCampusTime;
 import '../../common/tag.dart';
 
 String uiBykcStatusLabel(BykcCourseStatus status) => switch (status) {
@@ -35,13 +34,13 @@ String uiBykcCheckinLabel(int? value) => switch (value) {
   2 => '迟到',
   3 => '早退',
   4 => '缺勤',
-  5 => '已签到、未签退',
-  6 => '已签到(异常)、未签退',
-  7 => '未签到、已签退',
-  8 => '未签到、已签退(异常)',
-  9 => '已签到(异常)、已签退',
-  10 => '已签到、已签退(异常)',
-  11 => '已签到(异常)、已签退(异常)',
+  5 => '已上课、未下课',
+  6 => '已上课(异常)、未下课',
+  7 => '未上课、已下课',
+  8 => '未上课、已下课(异常)',
+  9 => '已上课(异常)、已下课',
+  10 => '已上课、已下课(异常)',
+  11 => '已上课(异常)、已下课(异常)',
   final code => '考勤状态 $code',
 };
 
@@ -86,8 +85,8 @@ String? uiBykcRange(String? start, String? end) {
 ) {
   final start = course.courseSelectStartDate?.trim();
   final end = course.courseSelectEndDate?.trim();
-  final startDate = start == null ? null : DateTime.tryParse(start);
-  if (startDate != null && clock.now().isBefore(startDate)) {
+  final startDate = uiParseCampusTime(start);
+  if (startDate != null && uiCampusNow().isBefore(startDate)) {
     return (label: '开始选课', value: uiBykcDate(start!));
   }
   if (end != null && end.isNotEmpty) {

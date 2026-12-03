@@ -53,17 +53,12 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       builder: (context, child) => UiDiagnosticsScope(
         openFeedback: () => (widget.appInformation ?? SystemAppInformation())
             .open(AppLink.feedback),
-        exportReport: widget.diagnosticReportExporter.export,
+        exportReport: (summary) => widget.diagnosticReportExporter.export(
+          _controller.exportFullDiagnostics(summary: summary),
+        ),
         exportLabel: widget.diagnosticReportExporter.supportsSharing
-            ? '分享报告文件'
-            : '保存报告文件',
-        readRecord: (issueId) =>
-            _controller.diagnostics.records.any(
-              (record) =>
-                  record.issueId == issueId || record.relatedIssueId == issueId,
-            )
-            ? _controller.exportDiagnostics(issueId: issueId)
-            : null,
+            ? '分享完整诊断'
+            : '保存完整诊断',
         child: child!,
       ),
       title: 'UBAA',
@@ -73,8 +68,8 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       supportedLocales: UbaaTheme.supportedLocales,
       localizationsDelegates: UbaaTheme.localizationsDelegates,
       debugShowCheckedModeBanner: false,
-      theme: UbaaTheme.light(),
-      darkTheme: UbaaTheme.dark(),
+      theme: UbaaTheme.light(accent: _accent),
+      darkTheme: UbaaTheme.dark(accent: _accent),
       themeMode: _themeMode,
       home: _buildHome(),
     ),
@@ -99,6 +94,24 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       SessionRecoveryStatus.signedOut => null,
     };
   }
+
+  /// SPOC 附件、我的提交与课件的读取和下载；服务不可用时界面隐藏入口。
+  SpocFilesAccess? get _spocFilesAccess {
+    final service = _controller.spocFilesService;
+    if (service == null) return null;
+    final delivery = SpocFilesDelivery(
+      service: service,
+      saver: widget.bhpanFileSaver,
+    );
+    return SpocFilesAccess(
+      service: service,
+      downloadFile: delivery.downloadAssignment,
+      downloadCourseFile: delivery.downloadCourse,
+    );
+  }
+
+  Future<WriteIntent> _prepareSpocSubmitWrite(SpocSubmitInput input) =>
+      _controller.prepareSpocSubmitAssignment(input.action, input.file.path);
 
   Widget _buildMainShell() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -149,9 +162,13 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
           ? null
           : (key, value) => _savePlace(localOwner, key, value),
       ihomeService: _controller.ihomeService,
+      healthCloudRead: _controller.healthCloudRead,
       financeService: _controller.financeService,
       campusAccountService: _controller.campusAccountService,
       bhpanService: _controller.bhpanService,
+      spocFilesAccess: _spocFilesAccess,
+      onPrepareSpocSubmitWrite: _prepareSpocSubmitWrite,
+      onPickSpocSubmitFile: _pickSpocSubmitFile,
       cloudPrintService: _controller.cloudPrintService,
       onPickPrintFiles: const SystemCloudPrintFiles().pick,
       onPickPrintFolder: const SystemCloudPrintFiles().pickFolder,
@@ -186,6 +203,11 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
           : null,
       onLoadAppVersion: appInformation.version,
       onOpenAppLink: appInformation.open,
+      readLibraryLoans: _controller.canReadLibraryLoans
+          ? _controller.readLibraryLoans
+          : null,
+      pendingLibraryLoans: _controller.writeCoordinator.pendingLibraryLoanIds,
+      onRecheckLibraryLoan: _controller.writeCoordinator.recheckLibraryLoan,
       readCacheEpoch: _controller.readCacheEpoch,
       businessCacheEpoch: _controller.businessCacheEpoch,
       localPreferencesRevision: _preferenceRevision,
@@ -215,12 +237,17 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       gradeScoreNotice: _gradeWatch.notice,
       gradeCheckRoute: _gradeWatch.checkedRoute,
       onConsumeGradeNotice: _gradeWatch.consumeNotice,
-      themeMode: _themeMode,
-      onThemeModeChanged: _setThemeMode,
+      appearance: UiAppearanceSettings(
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
+        accent: _accent,
+        onAccentChanged: _setAccent,
+      ),
       user: _controller.displayUser,
       snapshots: _controller.snapshots,
       homeState: _controller.homeState,
       onHomeVisibilityChanged: _controller.setHomeVisible,
+      onFeatureOpened: _controller.recordFeatureOpened,
       onRefreshHome: _controller.refreshHomePage,
       onRetryHomeSource: _controller.retryHomeSource,
       onHomeReminderChanged: _controller.setHomeReminder,
@@ -271,9 +298,37 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
           _controller.prepareBykcWrite(operation, courseId),
       onPrepareBykcSignWrite: _prepareBykcSignWrite,
       onPrepareSigninWrite: _controller.prepareSigninWrite,
+      onFetchSigninQr: _controller.canFetchSigninQr
+          ? (courseId, offset) async {
+              localOwner.checkCurrent();
+              return (await _controller.fetchSigninQr(
+                courseId,
+                offset,
+              )).content;
+            }
+          : null,
+      onCheckSigninStatus: _controller.canCheckSigninStatus
+          ? (courseId) {
+              localOwner.checkCurrent();
+              return _controller.checkSigninSigned(courseId);
+            }
+          : null,
+      onSaveSigninQr: widget.galleryImageSaver.isAvailable
+          ? (png, name) async {
+              localOwner.checkCurrent();
+              final result = await widget.galleryImageSaver.save(
+                png,
+                name: name,
+              );
+              return result == GalleryImageSaveResult.saved;
+            }
+          : null,
       onPrepareCgyyCancelWrite: _controller.prepareCgyyCancelWrite,
       onPrepareLibbookReserveWrite: _controller.prepareLibbookReserveWrite,
       onPrepareLibbookCancelWrite: _controller.prepareLibbookCancelWrite,
+      onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
+          ? _controller.prepareLibraryLoanRenew
+          : null,
       onPrepareCgyySubmitWrite: _controller.prepareCgyySubmitWrite,
       onPrepareYgdkSubmitWrite: hasYgdkSubmissionCapabilities
           ? _controller.prepareYgdkWrite
