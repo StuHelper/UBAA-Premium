@@ -31,7 +31,11 @@ void main() {
       const [
         FeatureDetail(
           title: '已保存考试',
-          presentation: ExamPresentation(arranged: true, date: '2026-12-01'),
+          presentation: ExamPresentation(
+            arranged: true,
+            date: '2999-12-01',
+            startTime: '09:00',
+          ),
         ),
       ],
       [],
@@ -45,6 +49,7 @@ void main() {
       ),
     );
     expect(find.text('已保存考试'), findsWidgets);
+    expect(find.text('09:00 开始'), findsOneWidget);
   });
 
   testWidgets('只有已结束考试时先说明暂无即将进行的考试', (tester) async {
