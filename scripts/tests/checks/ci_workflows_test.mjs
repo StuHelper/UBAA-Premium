@@ -72,7 +72,7 @@ test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
 });
 test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口", () => {
   const { changes, flutter } = workflow("dev").jobs;
-  assert.equal(flutter["runs-on"], "ubuntu-latest");
+  assert.equal(flutter["runs-on"], "ubuntu-26.04");
   assert.equal(flutter.needs, "changes");
   assert.equal(changes.outputs.flutter_packages, "${{ steps.paths.outputs.flutter_packages }}");
   const commands = flutter.steps.filter((step) => step.run);
@@ -177,7 +177,7 @@ test("本机 Release 路由覆盖 Apple 构建与验收，普通 CI 保留托管
   const native = workflow("flutter-platforms");
   assert.equal(ci.jobs.native.with.local_macos, "${{ inputs.local_macos || false }}");
   for (const job of [ci.jobs["rust-checks"], ci.jobs["rust-builds"], ci.jobs["rust-tests"], ci.jobs["flutter-tests"], native.jobs["native-debug"]]) {
-    for (const os of ["macos-26", "xcode-27", "ubuntu-24.04", "windows-2025"]) {
+    for (const os of ["macos-26", "xcode-27", "ubuntu-26.04", "windows-2025"]) {
       const apple = os === "macos-26" || os === "xcode-27";
       assert.equal(runnerFor(job, true, os), apple ? "ubaa-release-macos" : os);
       assert.equal(runnerFor(job, false, os), os);

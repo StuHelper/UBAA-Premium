@@ -18,7 +18,7 @@ concurrency:
 jobs:
   metadata:
     if: github.repository == 'BUAASubnet/UBAA' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.release.outputs.version }}
       build: ${{ steps.release.outputs.build }}
@@ -47,7 +47,7 @@ jobs:
     needs:
       - metadata
       - ready
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release-production
     timeout-minutes: 180
     env: &release_env
@@ -168,9 +168,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          - os: ubuntu-26.04
             arch: x64
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-26.04-arm
             arch: arm64
     if: ${{ !cancelled() && needs.ready.result == 'success' }}
   windows:
@@ -310,7 +310,7 @@ jobs:
     needs:
       - metadata
       - ready
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release-production
     timeout-minutes: 180
     env: *release_env
@@ -391,7 +391,7 @@ jobs:
       - macos
       - ios
       - ohos
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: release-production
     permissions:
       contents: write
@@ -469,7 +469,7 @@ jobs:
     needs:
       - metadata
       - ohos
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     environment: release-production
     timeout-minutes: 90
     env: *release_env
@@ -520,7 +520,7 @@ jobs:
         run: rm -rf "${RUNNER_TEMP:?}/ubaa_store_api"
   acceptance:
     needs: metadata
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       actions: read
@@ -540,7 +540,7 @@ jobs:
       - acceptance
       - verify
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: 核对发布验收来源

@@ -25,7 +25,7 @@ if [[ ${1:-} == --keyring-session ]]; then
     --dart-define=UBAA_SECURE_STORAGE_AVAILABLE=true \
     --dart-define=UBAA_SYNTHETIC_SECRET_SERVICE=true
 fi
-test_tmp=${UBAA_TEST_TMP:-"$repo_root/target/test_tmp"}/linux_secure_storage
+test_tmp=${UBAA_TEST_TMP:-${RUNNER_TEMP:-"$repo_root/target/test_tmp"}}/linux_secure_storage
 mkdir -p "$test_tmp"
 test_tmp=$(cd "$test_tmp" && pwd)
 storage_test_dir=$(mktemp -d "$test_tmp/run_XXXXXX")

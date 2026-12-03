@@ -34,7 +34,13 @@ test("服务器部署包上传应用服务包与云盘发布工具", () => {
 });
 
 test("发布工具使用可在 Debian 13 运行的 glibc 基线构建", () => {
-  assert.equal(workflow.jobs.check["runs-on"], "ubuntu-24.04");
+  const job = workflow.jobs.check;
+  assert.equal(job["runs-on"], "ubuntu-26.04");
+  const build = job.steps.find(step => step.run?.includes("cargo build --locked --release -p ubaa-bhpan-publish"));
+  assert.ok(build?.run.includes('rust:${RUST_VERSION}-bookworm'));
+  assert.ok(build.run.includes("readelf --version-info"));
+  assert.ok(build.run.includes("debian:13-slim getconf GNU_LIBC_VERSION"));
+  assert.ok(build.run.includes("dpkg --compare-versions"));
 });
 
 test("渠道与公告只从主仓库 dev 发布，排队时不被应用部署取消", () => {
