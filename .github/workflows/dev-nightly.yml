@@ -28,7 +28,8 @@ jobs:
   verify:
     needs: prepare
     if: needs.prepare.outputs.accepted == 'false'
-    uses: BUAASubnet/UBAA/.github/workflows/ci.yml@dev
+    # 验收合同要求工作流与检出的代码来自同一提交，不能借用原仓库的 dev。
+    uses: StuHelper/UBAA-Premium/.github/workflows/ci.yml@dev
     with:
       checkout_ref: ${{ needs.prepare.outputs.sha }}
       local_macos: false

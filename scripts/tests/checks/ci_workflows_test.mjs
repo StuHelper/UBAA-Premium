@@ -168,7 +168,7 @@ test("dev 夜间定时或手动运行，以只读权限复用 dev 的完整验�
   const verify = nightly.jobs.verify;
   assert.equal(verify.needs, "prepare");
   assert.equal(verify.if, "needs.prepare.outputs.accepted == 'false'");
-  assert.equal(verify.uses, "BUAASubnet/UBAA/.github/workflows/ci.yml@dev");
+  assert.equal(verify.uses, "StuHelper/UBAA-Premium/.github/workflows/ci.yml@dev");
   assert.deepEqual(verify.with, { checkout_ref: "${{ needs.prepare.outputs.sha }}", local_macos: false });
 });
 test("夜间候选传给完整验收及原生子流程，现有调用默认检出保持不变", () => {

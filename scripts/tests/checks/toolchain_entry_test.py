@@ -111,7 +111,10 @@ exit 73
             'RUST_EDITION': '2024', 'RUST_VERSION': '1.95.0', 'FRB_VERSION': '2.13.0',
         }
         references = [
-            ('BUAASubnet/UBAA/.github/workflows/ci.yml@dev', True),
+            ('StuHelper/UBAA-Premium/.github/workflows/ci.yml@dev', True),
+            ('StuHelper/UBAA-Premium/.github/workflows/other.yml@dev', False),
+            ('StuHelper/UBAA-Premium/.github/workflows/ci.yml@main', False),
+            ('BUAASubnet/UBAA/.github/workflows/ci.yml@dev', False),
             ('BUAASubnet/UBAA/.github/workflows/other.yml@dev', False),
             ('other/repo/.github/workflows/ci.yml@dev', False),
             ('BUAASubnet/UBAA/.github/workflows/ci.yml@main', False),
