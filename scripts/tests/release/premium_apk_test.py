@@ -178,11 +178,16 @@ class PremiumReleaseTest(unittest.TestCase):
 
     def test_安装检查验证新装和保留数据升级并拦截错误构建号(self):
         script = ROOT / 'scripts/release/premium-install.sh'
+        versions = (ROOT / 'scripts/tools/versions.env').read_text()
+        tools = re.search(r'^ANDROID_CMDLINE_TOOLS=(.+)$', versions, re.MULTILINE)[1]
+        self.assertGreaterEqual(int(tools.split('.')[0]), 20)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for name, body in {
                 'cmdline-tools/latest/bin/sdkmanager': 'echo "$*" > sdk-image',
-                'cmdline-tools/latest/bin/avdmanager': 'read -r answer',
+                f'cmdline-tools/{tools}/bin/avdmanager': '''
+read -r answer
+echo "target=android-${FAKE_TARGET:-$ANDROID_TEST_API}" > "$ANDROID_AVD_HOME/premium.ini"''',
                 'emulator/emulator': 'exec sleep 30',
                 'platform-tools/adb': '''
 test "$1 $2" = "-s emulator-5554" || exit 1
@@ -190,7 +195,7 @@ shift 2
 echo "$*" >> calls
 case "$*" in
   "shell getprop sys.boot_completed") echo 1 ;;
-  "shell getprop ro.build.version.sdk") echo 37 ;;
+  "shell getprop ro.build.version.sdk") echo "${FAKE_SDK:-37}" ;;
   "shell getprop ro.product.cpu.abilist") echo x86_64,arm64-v8a ;;
   "shell dumpsys package cn.edu.ubaa.premium")
     echo "versionCode=2301 minSdk=24 targetSdk=37"
@@ -214,13 +219,21 @@ esac''',
             result = check('2301')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('system-images;android-37.0;google_apis;x86_64', (root / 'sdk-image').read_text())
+            self.assertIn(f'cmdline-tools;{tools}', (root / 'sdk-image').read_text())
+            self.assertEqual((root / 'premium-avd/premium.ini').read_text().strip(), 'target=android-37.0')
             installs = [line for line in (root / 'calls').read_text().splitlines() if line.startswith('install ')]
             self.assertEqual(installs, ['install --no-streaming current.apk',
                                         f'install --no-streaming {root}/previous.apk',
                                         'install --no-streaming -r current.apk'])
             self.assertNotEqual(check('2302').returncode, 0)
+            env['FAKE_TARGET'] = '0'
+            self.assertNotEqual(check('2301').returncode, 0)
+            del env['FAKE_TARGET']
             env['ANDROID_TEST_API'] = '36'
             self.assertNotEqual(check('2301').returncode, 0)
+            for api in ('30', '36'):
+                env.update(ANDROID_TEST_API=api, FAKE_SDK=api)
+                self.assertEqual(check('2301').returncode, 0)
 
 
 if __name__ == '__main__':
