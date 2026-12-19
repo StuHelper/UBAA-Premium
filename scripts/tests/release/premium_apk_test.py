@@ -68,7 +68,7 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertNotIn('通用安装包', str(publish))
         self.assertNotRegex(str(workflow), r'release-production|scripts/(server|release/stores)/|appgallery|app-store')
 
-    def test_发布说明包含成品摘要且等长损坏时停止发布(self):
+    def test_只发布签名APK且等长损坏时停止发布(self):
         workflow = yaml.load((ROOT / '.github/workflows/premium-apk.yml').read_text(), Loader=yaml.BaseLoader)
         publish = workflow['jobs']['publish']['steps'][-1]['run']
         with tempfile.TemporaryDirectory() as folder:
@@ -84,8 +84,10 @@ class PremiumReleaseTest(unittest.TestCase):
                                       capture_output=True, text=True, input='', timeout=5)
             result = dry_run()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('--notes-file -', result.stdout)
-            self.assertIn(digest, result.stdout)
+            self.assertIn(f"release create {env['TAG']} {apk.name} --repo", result.stdout)
+            self.assertNotIn('.sha256', result.stdout.lower())
+            self.assertNotIn('sha-256', result.stdout.lower())
+            self.assertNotIn(digest, result.stdout)
             apk.write_bytes(b'a\x00c')
             corrupt = dry_run()
             self.assertNotEqual(corrupt.returncode, 0)
