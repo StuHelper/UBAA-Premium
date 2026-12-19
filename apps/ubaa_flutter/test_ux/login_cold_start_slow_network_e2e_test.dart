@@ -48,6 +48,9 @@ void main() {
       await tester.runAsync(stack.dispose);
     });
 
+    // 考试标题必须与今日课表里的 Fixture Course 不同，避免课程先到时误判考试已缓存。
+    const cachedExam = 'Cached Fixture Exam';
+    stack.server.examCourseTitle = cachedExam;
     stack.server.holdPath('/teachingSchedule/detail.do');
     stack.server.holdPath('/exams.do');
     await tester.pumpWidget(stack.buildHost(key: const ValueKey('first')));
@@ -62,7 +65,7 @@ void main() {
 
     await pumpUntilReal(
       tester,
-      () => find.textContaining('Fixture Course').evaluate().isNotEmpty,
+      () => find.textContaining(cachedExam).evaluate().isNotEmpty,
       reason: '首次登录后首页应从真实仿真校园服加载并展示考试安排',
     );
     expectCleanSettledExperience(tester, screen: '首次登录首页');
@@ -79,7 +82,7 @@ void main() {
     await tester.pumpWidget(stack.buildHost(key: const ValueKey('cold')));
     await pumpUntilReal(
       tester,
-      () => find.textContaining('Fixture Course').evaluate().isNotEmpty,
+      () => find.textContaining(cachedExam).evaluate().isNotEmpty,
       reason: '慢网冷启动网络未返回前，首页必须从真实加密 SQLite 立即秒出上次缓存的考试',
     );
     expectCleanSettledExperience(tester, screen: '慢网冷启动首帧缓存首页');
@@ -99,6 +102,7 @@ void main() {
       () => find.textContaining('SWR Fresh Exam 2026').evaluate().isNotEmpty,
       reason: '慢网返回后，首页应自动由 SWR 无缝更新为最新考试安排',
     );
+    expect(find.textContaining(cachedExam), findsNothing);
     expectCleanSettledExperience(tester, screen: 'SWR 刷新完成首页');
 
     // 模拟业务会话过期（BYXT currentUser.do 302 回 SSO），验证静默重认恢复。
