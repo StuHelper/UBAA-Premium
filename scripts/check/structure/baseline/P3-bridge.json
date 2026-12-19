@@ -955,6 +955,13 @@
         "graduate"
       ]
     },
+    "campus_card.dart": {
+      "enum BridgeCampusCardPayment": [
+        "paid",
+        "syncing",
+        "needsReview"
+      ]
+    },
     "client.dart": {
       "abstract class BridgeClient implements RustOpaqueInterface": [
         "BridgeAgendaSyncScope captureAgendaSyncScope ()",
@@ -1012,6 +1019,7 @@
         "Future<BridgeCallerPinnedEvaluation> evaluationAllOnRoute ({required BridgeConnectionMode route})",
         "Future<BridgeCallerPinnedYgdkOverview> ygdkOverviewOnRoute ({required BridgeConnectionMode route})",
         "Future<BridgeCallerPinnedYgdkRecords> ygdkRecordsOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
+        "Future<BridgeCampusCardPayment> campusCardRecharge ({required int cents, required String wallet})",
         "Future<BridgeCampusMetricsResult> campusMetrics ()",
         "Future<BridgeCgyyLockDisplay> readCgyyLockDisplay ({required BridgeCgyyLockDisplayLease lease})",
         "Future<BridgeCgyyLockDisplayLease> openCgyyLockDisplay ()",
@@ -1107,6 +1115,7 @@
         "Future<List<BridgeError?>> cloudPrintUpload ({required List<BridgePrintFile> files, required BridgePrintOptions options})",
         "Future<List<BridgePrintDocument>> cloudPrintDocuments ({required bool scans})",
         "Future<List<BridgePrintStation>> cloudPrintStations ()",
+        "Future<List<String>> campusCardWallets ()",
         "Future<List<String>> readJudgeOverrides ({required String term})",
         "Future<String> bhpanShareLink ({required String share})",
         "Future<String> bhpanSuggestName ({required String parent, required String name})",
@@ -1116,6 +1125,7 @@
         "Future<Uint8List> cloudPrintScan ({required String id})",
         "Future<Uint8List> cloudPrintScanPdf ({required List<String> ids})",
         "Future<bool> hasSavedSession ()",
+        "Future<int> campusCardBalance ()",
         "Future<void> activateAccountShared ({required String accountId, required String expectedIdentity, required List<int> cacheKey, required BridgeSharedAccount scope})",
         "Future<void> attachAccountCache ({required String accountId, required String expectedIdentity, required List<int> cacheKey})",
         "Future<void> bhpanLogin ()",
@@ -3296,5 +3306,5 @@
       ]
     }
   },
-  "version": 108
+  "version": 109
 }

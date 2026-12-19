@@ -35,15 +35,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   void _preferencesChanged() => setState(() => _preferenceRevision++);
   late final HostLocalData _localData = HostLocalData(
     session: () => _session,
-    stores: HostLocalDataStores(
-      campusPreferenceStore: _stores.campus,
-      placeStore: _stores.place,
-      recentFeatureStore: _stores.recentFeature,
-      bykcFilterStore: _stores.bykcFilter,
-      reminderStore: _stores.reminder,
-      cgyyDefaultsStore: _stores.cgyyDefaults,
-      gradeScoreStore: _gradeScoreStore,
-    ),
+    stores: _stores.forLocalData(_gradeScoreStore),
     isMounted: () => mounted,
     restorePlaces: _places.restore,
     preferencesChanged: _preferencesChanged,

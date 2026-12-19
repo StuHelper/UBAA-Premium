@@ -8,6 +8,7 @@ import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
 import 'bridge_adapter.dart';
 import 'features/bhpan_cloud_print.dart';
+import 'features/campus_card.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
 import 'features/cgyy/projection.dart';
@@ -97,7 +98,10 @@ final class LiveBridgeAdapter implements BridgeAdapter {
 
 final class LiveBridgeSessionClient extends LiveBridgeWriteClient
     with LiveBridgeWrites
-    implements BridgeSessionClient, InteractiveLoginSessionClient {
+    implements
+        BridgeSessionClient,
+        InteractiveLoginSessionClient,
+        CampusCardProvider {
   LiveBridgeSessionClient(
     this._client, {
     required this.configDir,
@@ -113,6 +117,8 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
   late final ClassroomService _classroom = BridgeClassroomService(_client);
   late final SpocFilesService _spocFiles = BridgeSpocFilesService(_client);
   late final IhomeService _ihome = LiveIhomeService(_client);
+  @override
+  late final CampusCardService campusCard = LiveCampusCardService(_client);
   late final BhpanService _bhpan = LiveBhpanService(_client);
   late final CloudPrintService _cloudPrint = LiveCloudPrintService(
     _client,

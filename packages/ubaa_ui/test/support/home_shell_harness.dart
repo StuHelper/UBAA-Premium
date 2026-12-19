@@ -48,6 +48,9 @@ class ShellFixture {
     this.onReconnect,
     this.initialDestination = UiDestination.home,
     this.campusAccountService,
+    this.campusCardService,
+    this.onReadCampusCardSettings,
+    this.onSaveCampusCardSettings,
     this.campusOverview,
     this.ihomeService,
     this.bhpanService,
@@ -125,6 +128,9 @@ class ShellFixture {
   final VoidCallback? onReconnect;
   final UiDestination initialDestination;
   final CampusAccountService? campusAccountService;
+  final CampusCardService? campusCardService;
+  final Future<CampusCardSettings?> Function()? onReadCampusCardSettings;
+  final Future<void> Function(CampusCardSettings)? onSaveCampusCardSettings;
   final ValueListenable<CampusAccountOverview>? campusOverview;
   final IhomeService? ihomeService;
   final BhpanService? bhpanService;
@@ -240,6 +246,9 @@ class ShellFixture {
     ),
     campus: ShellCampusInputs(
       campusAccountService: campusAccountService,
+      campusCardService: campusCardService,
+      onReadCampusCardSettings: onReadCampusCardSettings,
+      onSaveCampusCardSettings: onSaveCampusCardSettings,
       campusOverview: campusOverview,
       ihomeService: ihomeService,
       healthCloudRead: healthCloudRead,

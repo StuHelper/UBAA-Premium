@@ -156,6 +156,9 @@ final class ShellFileInputs {
 final class ShellCampusInputs {
   const ShellCampusInputs({
     this.campusAccountService,
+    this.campusCardService,
+    this.onReadCampusCardSettings,
+    this.onSaveCampusCardSettings,
     this.campusOverview,
     this.onVisibilityChanged,
     this.ihomeService,
@@ -164,6 +167,9 @@ final class ShellCampusInputs {
   });
 
   final CampusAccountService? campusAccountService;
+  final CampusCardService? campusCardService;
+  final Future<CampusCardSettings?> Function()? onReadCampusCardSettings;
+  final Future<void> Function(CampusCardSettings)? onSaveCampusCardSettings;
   final ValueListenable<CampusAccountOverview>? campusOverview;
   final ValueChanged<bool>? onVisibilityChanged;
   final IhomeService? ihomeService;

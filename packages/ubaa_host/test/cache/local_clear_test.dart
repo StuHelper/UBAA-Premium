@@ -190,7 +190,7 @@ void main() {
     });
   }
 
-  test('核心退出失败仍清理七个偏好库并撤销小组件', () async {
+  test('核心退出失败仍清理本账号偏好并撤销小组件', () async {
     const account = LocalAccount(id: 'fixture-id', username: 'fixture-user');
     final accounts = MemoryLocalAccountStore(initialAccount: account);
     final client = _FailingLogoutClient();
@@ -203,6 +203,18 @@ void main() {
     await session.bootstrap(triggerStartupRevalidation: false);
     final bykc = MemoryBykcCourseFilterStore();
     final campus = MemoryCampusPreferenceStore();
+    final card = AccountPreferences<CampusCardSettings>(
+      scope: 'synthetic',
+      kind: 'campus-card',
+      decode: CampusCardSettings.decode,
+      encode: (settings) => settings.encode(),
+      values: MemoryPreferenceValues(),
+    );
+    const quick = CampusCardSettings(
+      wallet: 'icbc',
+      thresholdCents: 10,
+      rechargeCents: 50,
+    );
     final places = PlacePreferenceStore.memory(allowedKeys: {'fixture-key'});
     final grades = _Grades();
     final reminders = _Reminders();
@@ -211,6 +223,8 @@ void main() {
     const username = 'fixture-user';
     await bykc.write(username, const BykcCourseFilters.defaults());
     await campus.write(username, CampusPreference.hangzhou);
+    await card.write(username, quick);
+    await card.write('other', quick);
     await places.write(username, {'fixture-key': 'fixture-place'});
     await reminders.write(username, _settings);
     await recents.write(username, [FeatureId.exam]);
@@ -223,6 +237,7 @@ void main() {
       session: () => session,
       stores: HostLocalDataStores(
         campusPreferenceStore: campus,
+        campusCardStore: card,
         placeStore: places,
         recentFeatureStore: recents,
         bykcFilterStore: bykc,
@@ -248,6 +263,8 @@ void main() {
     expect(await recents.read(username), isEmpty);
     expect(await defaults.read(username), isNull);
     expect(await campus.read(username), CampusPreference.auto);
+    expect(await card.read(username), isNull);
+    expect((await card.read('other'))?.encode(), quick.encode());
     expect(await bykc.read(username), isNull);
     expect(await places.read(username), isEmpty);
     expect(revoked, isTrue);

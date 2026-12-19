@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../store/resource_store.dart';
+import 'campus_card.dart';
 
 /// 单个已登录账号的生命周期作用域；退出或换号时整包销毁，确保零跨账号泄漏。
 final class AccountSessionScope {
@@ -27,6 +29,14 @@ final class AccountSessionScope {
   bool _disposed = false;
 
   bool get isDisposed => _disposed;
+
+  late final CampusCardService? campusCard = switch (client) {
+    CampusCardProvider(:final campusCard) => ScopedCampusCardService(
+      campusCard,
+      () => !isDisposed && identical(store.activeBridgeClient, client),
+    ),
+    _ => null,
+  };
 
   Future<void> dispose({
     bool disposeClient = true,

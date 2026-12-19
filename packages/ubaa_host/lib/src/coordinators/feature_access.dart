@@ -567,7 +567,23 @@ final class HostFeatureAccess {
     );
   }
 
-  ShellCampusInputs get shellCampus => ShellCampusInputs(
+  ShellCampusInputs shellCampus(LocalDataOwnerScope owner) => ShellCampusInputs(
+    campusCardService: _session.campusCard,
+    onReadCampusCardSettings: owner.accountKey.isEmpty
+        ? null
+        : () async {
+            owner.checkCurrent();
+            final value = await _stores().campusCard.read(owner.accountKey);
+            owner.checkCurrent();
+            return value;
+          },
+    onSaveCampusCardSettings: owner.accountKey.isEmpty
+        ? null
+        : (value) async {
+            owner.checkCurrent();
+            await _stores().campusCard.write(owner.accountKey, value);
+            owner.checkCurrent();
+          },
     campusAccountService: _bindings.campusAccountService,
     campusOverview: _bindings.campusOverview,
     onVisibilityChanged: _bindings.onCampusVisibilityChanged,

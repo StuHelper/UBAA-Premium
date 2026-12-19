@@ -35,6 +35,7 @@ pub(crate) enum RouteTarget {
     User,
     CloudPrint,
     Bhpan,
+    CampusCard,
     Authentication,
     ConnectionRecovery,
     HangzhouCgyy,
@@ -132,6 +133,7 @@ pub(crate) fn is_direct_only_domain(host: &str) -> bool {
 pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
     match target {
         RouteTarget::Bhpan
+        | RouteTarget::CampusCard
         | RouteTarget::HangzhouCgyy
         | RouteTarget::Feature(ReadonlyFeature::Library) => true,
         RouteTarget::User
@@ -203,7 +205,9 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
         RouteTarget::CloudPrint => &[crate::features::cloud_print::HOST],
         RouteTarget::Bhpan => &["bhpan.buaa.edu.cn"],
         RouteTarget::HangzhouCgyy => &["hzsso.buaa.edu.cn", "hzsm.buaa.edu.cn"],
-        RouteTarget::Authentication | RouteTarget::ConnectionRecovery => &[],
+        RouteTarget::CampusCard | RouteTarget::Authentication | RouteTarget::ConnectionRecovery => {
+            &[]
+        }
         RouteTarget::Feature(feature) => match feature {
             ReadonlyFeature::Schedule | ReadonlyFeature::Exam => {
                 &["byxt.buaa.edu.cn", "gsmis.buaa.edu.cn"]

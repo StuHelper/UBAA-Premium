@@ -243,34 +243,53 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     );
   }
 
-  Widget _buildUtilityBody() => _utilityPage == '设置' || _utilityPage == '我的资料'
-      ? _buildProfile()
-      : UiShellUtilityBody(
-          page: _utilityPage,
-          scopeKey: _pageContentScope,
-          connecting: widget.session.connecting,
-          bhpanBack: _bhpanBack,
-          bhpanAccess: BhpanAccess(
-            service: widget.files.bhpanService,
-            pickFile: widget.files.onPickBhpanFile,
-            pickDownload: widget.files.onPickBhpanDownload,
-            previewFile: widget.files.onPreviewBhpanFile,
-            recordDeliveryFailure: widget.files.onBhpanDeliveryFailure,
-            runWrite: _hasWriteCommands ? _runBhpanWrite : null,
-          ),
-          cloudPrintAccess: widget.files.cloudPrintService,
-          ihomeService: widget.campus.ihomeService,
-          healthCloudRead: widget.campus.healthCloudRead,
-          financeService: widget.campus.financeService,
-          libraryLoans: UiLibraryLoansConfig(
-            read: widget.loans.readLibraryLoans,
-            renew: widget.loans.onLibraryLoanRenew == null || !_hasWriteCommands
-                ? null
-                : _startLibraryLoanRenewWrite,
-          ),
-          onLoadAppVersion: widget.app.onLoadAppVersion,
-          onOpenAppLink: widget.app.onOpenAppLink,
-        );
+  Widget _buildUtilityBody() {
+    if (_utilityPage == '校园卡充值') {
+      return CampusCardView(
+        key: ValueKey(_pageContentScope),
+        service: widget.session.connecting ? null : _campusCard.service,
+        settings: _campusCard.settings,
+        paying: _campusCard.paying,
+        message: _campusCard.message,
+        needsReview: _campusCard.needsReview,
+        onSave: widget.campus.onSaveCampusCardSettings == null
+            ? null
+            : _campusCard.save,
+        onRecharge: _campusCard.recharge,
+        onReview: () => _campusCard.confirmReview(context),
+      );
+    }
+    return _utilityPage == '设置' || _utilityPage == '我的资料'
+        ? _buildProfile()
+        : UiShellUtilityBody(
+            page: _utilityPage,
+            scopeKey: _pageContentScope,
+            connecting: widget.session.connecting,
+            bhpanBack: _bhpanBack,
+            bhpanAccess: BhpanAccess(
+              service: widget.files.bhpanService,
+              pickFile: widget.files.onPickBhpanFile,
+              pickDownload: widget.files.onPickBhpanDownload,
+              previewFile: widget.files.onPreviewBhpanFile,
+              recordDeliveryFailure: widget.files.onBhpanDeliveryFailure,
+              runWrite: _hasWriteCommands ? _runBhpanWrite : null,
+            ),
+            cloudPrintAccess: widget.files.cloudPrintService,
+            ihomeService: widget.campus.ihomeService,
+            healthCloudRead: widget.campus.healthCloudRead,
+            financeService: widget.campus.financeService,
+            libraryLoans: UiLibraryLoansConfig(
+              read: widget.loans.readLibraryLoans,
+              renew:
+                  widget.loans.onLibraryLoanRenew == null || !_hasWriteCommands
+                  ? null
+                  : _startLibraryLoanRenewWrite,
+            ),
+            onLoadAppVersion: widget.app.onLoadAppVersion,
+            onOpenAppLink: widget.app.onOpenAppLink,
+          );
+  }
+
   Widget _buildTabPager(BuildContext context, {required bool secondaryOpen}) {
     _tabPager = currentTabPager(_tabPager, _selectedIndex);
     return TabPager(
@@ -407,7 +426,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onPullRefresh: _pull,
       homeClock: widget.home.homeClock,
       recentFeatures: _recentFeatures,
-      ygdkReminderEnabled: _effectiveReminder?.enabled ?? true,
+      reminders: (
+        ygdkEnabled: _effectiveReminder?.enabled ?? true,
+        campusCard: _campusCard.reminder(() => _openUtility('校园卡充值')),
+      ),
       state: state,
       visible:
           _openedFeature == null &&
@@ -464,6 +486,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onRetryFeature: widget.reads.onRetryFeature,
       onOpenUtility: _openUtility,
       services: (
+        campusCard: _campusCard.service != null,
         cloudPrint: widget.files.cloudPrintService != null,
         finance: widget.campus.financeService != null,
         healthCloud: widget.campus.healthCloudRead != null,
@@ -531,10 +554,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   /// 标题栏按钮与快捷键走首页自身的刷新，补充来源一起重读。
-  Future<void> _refreshHome() => _joinRefresh(
-    UiDestination.home,
-    widget.home.onRefreshHome ?? widget.reads.onRefresh,
-  );
+  Future<void> _refreshHome() => _joinRefresh(UiDestination.home, () async {
+    await Future.wait([
+      (widget.home.onRefreshHome ?? widget.reads.onRefresh)(),
+      _campusCard.refresh(),
+    ]);
+  });
 
   Future<void> _importAgendaSchedule() => importAgendaSchedule(
     context,

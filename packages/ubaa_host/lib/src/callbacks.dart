@@ -111,7 +111,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         onSaveRecentFeatures: ownerBundle.onSaveRecentFeatures,
       ),
       files: _features.shellFiles,
-      campus: _features.shellCampus,
+      campus: _features.shellCampus(localOwner),
       loans: _features.shellLoans,
       hub: _bindings.shellCourseHub,
       app: ShellAppInputs(

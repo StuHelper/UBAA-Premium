@@ -12,6 +12,7 @@ import 'bhpan.dart';
 import 'bhpan/models.dart';
 import 'cache.dart';
 import 'campus.dart';
+import 'campus_card.dart';
 import 'cloud_print.dart';
 import 'command.dart';
 import 'finance.dart';
@@ -182,6 +183,27 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// # Errors
   /// 客户端已销毁、未绑定仓储、共享代次撤销或存储损坏时返回稳定缓存错误。
   Future<BridgeCacheUsage> cacheUsage();
+
+  /// 读取航财通校园卡余额，单位为分。
+  ///
+  /// # Errors
+  /// 账号不可用、请求失败或余额无法核对。
+  Future<int> campusCardBalance();
+
+  /// 提交一次已确认的校园卡充值。
+  ///
+  /// # Errors
+  /// 输入无效、会话过期、订单冲突或交易无法核对。
+  Future<BridgeCampusCardPayment> campusCardRecharge({
+    required int cents,
+    required String wallet,
+  });
+
+  /// 读取本人已绑定的有效钱包银行代码。
+  ///
+  /// # Errors
+  /// 账号不可用、请求失败或钱包信息无法核对。
+  Future<List<String>> campusCardWallets();
 
   /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
   Future<BridgeCampusMetricsResult> campusMetrics();

@@ -382,6 +382,7 @@ impl RoutingEngine {
             .clone()
         {
             let explicit_policy = match target {
+                RouteTarget::CampusCard => RoutePolicy::Direct,
                 RouteTarget::Feature(feature) => config.feature(feature),
                 RouteTarget::User
                 | RouteTarget::CloudPrint

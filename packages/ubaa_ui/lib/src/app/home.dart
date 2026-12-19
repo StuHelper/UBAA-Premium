@@ -40,7 +40,7 @@ class HomeView extends StatefulWidget {
     this.homeClock,
     this.onViewAllTodos,
     this.recentFeatures = const [],
-    this.ygdkReminderEnabled = true,
+    this.reminders = const (ygdkEnabled: true, campusCard: null),
     this.onPullRefresh,
   });
   final HomeState state;
@@ -59,7 +59,7 @@ class HomeView extends StatefulWidget {
   final AppServiceNotices? appNotices;
   final Clock? homeClock;
   final List<FeatureId> recentFeatures;
-  final bool ygdkReminderEnabled;
+  final ({bool ygdkEnabled, Widget? campusCard}) reminders;
   final Future<void> Function(Future<void> Function() refresh)? onPullRefresh;
   @override
   State<HomeView> createState() => HomeViewState();
@@ -175,7 +175,8 @@ class HomeViewState extends State<HomeView> {
         .where(
           (task) =>
               featureAudience(task.feature).matches(scope) &&
-              !(task.feature == FeatureId.ygdk && !widget.ygdkReminderEnabled),
+              !(task.feature == FeatureId.ygdk &&
+                  !widget.reminders.ygdkEnabled),
         )
         .toList(growable: false);
     final preview = _todoPreview(tasks, campusNow);
@@ -387,7 +388,9 @@ class HomeViewState extends State<HomeView> {
           (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
         );
     final showingTodoSkeleton =
-        tasks.isEmpty && (!widget.state.projected || loading);
+        tasks.isEmpty &&
+        widget.reminders.campusCard == null &&
+        (!widget.state.projected || loading);
     final judgeRefining =
         !widget.state.offline && (sources[FeatureId.judge]?.refining ?? false);
     final showJudgeRefiningBar =
@@ -400,7 +403,9 @@ class HomeViewState extends State<HomeView> {
           children: [
             UiSectionHeader(
               title: '待办',
-              subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
+              subtitle: tasks.isEmpty && widget.reminders.campusCard == null
+                  ? '近期截止与提醒'
+                  : null,
               trailing: widget.onViewAllTodos != null && tasks.isNotEmpty
                   ? TextButton.icon(
                       key: const ValueKey('home-todos-agenda'),
@@ -481,7 +486,7 @@ class HomeViewState extends State<HomeView> {
     required bool loading,
     required bool hasFailed,
   }) {
-    if (tasks.isNotEmpty) {
+    if (tasks.isNotEmpty || widget.reminders.campusCard != null) {
       return _buildTodoList(tasks, preview, limit, campusNow);
     }
     if (!widget.state.projected || loading) {
@@ -528,6 +533,7 @@ class HomeViewState extends State<HomeView> {
         HomeTodoGrid(
           key: const ValueKey('home-todos'),
           children: [
+            ?widget.reminders.campusCard,
             for (final (task, more) in shown)
               HomeTodoCard(
                 key: ValueKey(task.id),
@@ -578,8 +584,10 @@ Widget uiBuildCampusTab({
   required ValueChanged<FeatureId> onFeatureTap,
   required Future<void> Function(FeatureId) onRetryFeature,
   required ValueChanged<String> onOpenUtility,
-  required ({bool cloudPrint, bool finance, bool healthCloud}) services,
+  required ({bool campusCard, bool cloudPrint, bool finance, bool healthCloud})
+  services,
 }) => FeatureGridView(
+  onOpenCampusCard: services.campusCard ? () => onOpenUtility('校园卡充值') : null,
   onOpenCloudPrint: services.cloudPrint ? () => onOpenUtility('图书馆云打印') : null,
   onOpenBhpan: () => onOpenUtility('云盘'),
   onOpenIhome: () => onOpenUtility('iHome'),
@@ -608,6 +616,7 @@ class FeatureGridView extends StatelessWidget {
     this.onOpenHealthCloud,
     this.onOpenBhpan,
     this.onOpenFinance,
+    this.onOpenCampusCard,
     this.onOpenCloudPrint,
   });
   final Map<FeatureId, FeatureSnapshot> snapshots;
@@ -621,6 +630,7 @@ class FeatureGridView extends StatelessWidget {
   final VoidCallback? onOpenHealthCloud;
   final VoidCallback? onOpenBhpan;
   final VoidCallback? onOpenFinance;
+  final VoidCallback? onOpenCampusCard;
   final VoidCallback? onOpenCloudPrint;
 
   @override
@@ -684,6 +694,13 @@ class FeatureGridView extends StatelessWidget {
 
   Widget _grid() => UiEntryList(
     children: [
+      if (onOpenCampusCard != null)
+        _entryItem(
+          title: '校园卡充值',
+          icon: Icons.account_balance_wallet_outlined,
+          subtitle: '使用已绑定的数字人民币钱包充值',
+          onTap: onOpenCampusCard!,
+        ),
       if (onOpenIhome != null)
         _entryItem(
           title: 'iHome',

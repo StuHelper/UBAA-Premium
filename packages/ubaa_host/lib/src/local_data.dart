@@ -8,6 +8,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 class HostLocalDataStores {
   const HostLocalDataStores({
     required this.campusPreferenceStore,
+    required this.campusCardStore,
     required this.placeStore,
     required this.recentFeatureStore,
     required this.bykcFilterStore,
@@ -17,6 +18,7 @@ class HostLocalDataStores {
   });
 
   final CampusPreferenceStore campusPreferenceStore;
+  final AccountPreferences<CampusCardSettings> campusCardStore;
   final PlacePreferenceStore placeStore;
   final RecentFeatureStore recentFeatureStore;
   final BykcCourseFilterStore bykcFilterStore;
@@ -295,6 +297,7 @@ class HostLocalData {
           _stores.recentFeatureStore.clearAccount,
           _stores.placeStore.clearAccount,
           _stores.campusPreferenceStore.clearAccount,
+          _stores.campusCardStore.clear,
         ]) {
           try {
             await clear(identity);

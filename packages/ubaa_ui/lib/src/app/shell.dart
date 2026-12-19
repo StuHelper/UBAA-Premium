@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../features/campus_card/home.dart';
+import '../features/campus_card/view.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
@@ -265,6 +267,19 @@ class _UbaaMainShellState extends WidgetNavigationState {
     }
   }
 
+  late final _campusCard = CampusCardHome(() => setState(() {}));
+
+  void _updateCampusCard({bool reset = false, bool accountChanged = false}) =>
+      _campusCard.update(
+        service: _hasWriteCommands ? widget.campus.campusCardService : null,
+        portal: widget.campus.campusAccountService,
+        readSettings: widget.campus.onReadCampusCardSettings,
+        saveSettings: widget.campus.onSaveCampusCardSettings,
+        connecting: widget.session.connecting,
+        reset: reset,
+        accountChanged: accountChanged,
+      );
+
   late final _campusLoader = CampusAccountLoader(
     service: widget.campus.campusAccountService,
     now: () => (widget.home.homeClock ?? clock).now(),
@@ -318,6 +333,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   @override
   void initState() {
     super.initState();
+    _updateCampusCard();
     _selectedIndex = widget.initialDestination.index;
     if (_selectedIndex == UiDestination.study.index)
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -359,6 +375,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
         accountChanged ||
         oldWidget.cache.businessCacheEpoch != widget.cache.businessCacheEpoch;
     if (contentChanged) _contentEpoch++;
+    _updateCampusCard(reset: contentChanged, accountChanged: accountChanged);
     _updatePlaces(oldWidget, accountChanged);
     if (accountChanged ||
         !identical(oldWidget.files.bhpanService, widget.files.bhpanService))
@@ -453,6 +470,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     if (_openedFeature case final feature?)
       widget.reads.onFeatureExit?.call(feature);
     _ygdkSchedule.dispose();
+    _campusCard.dispose();
     _campusLoader.dispose();
     _bhpanModalScope.value++;
     _bhpanModalScope.dispose();

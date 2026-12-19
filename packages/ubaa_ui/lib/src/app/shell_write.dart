@@ -66,7 +66,10 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       widget.details.ygdkAccess.submit != null &&
       widget.details.ygdkAccess.pickPhoto != null;
 
-  bool get _writeBusy => _directWriteActive != null || _bykcWriteActive != null;
+  bool get _writeBusy =>
+      _campusCard.paying ||
+      _directWriteActive != null ||
+      _bykcWriteActive != null;
 
   Future<void> _startBykcWrite(WriteOperation operation, int courseId) async {
     final action = widget.details.onBykcCourseAction;

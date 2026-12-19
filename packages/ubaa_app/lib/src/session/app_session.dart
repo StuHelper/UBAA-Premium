@@ -122,6 +122,7 @@ final class AppSession with AppSessionWrites, AppSessionReads {
 
   void clearScheduleImportProgress() => _scheduleImportProgress.value = null;
 
+  CampusCardService? get campusCard => _activeScope?.campusCard;
   String? get localAccountId => _activeScope?.account.id;
   String? get localAccountUsername => _activeScope?.account.username;
   BridgeSessionClient? get activeClient =>

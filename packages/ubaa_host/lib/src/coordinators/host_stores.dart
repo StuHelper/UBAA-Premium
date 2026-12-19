@@ -1,11 +1,15 @@
+import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../local_data.dart';
 
 /// 宿主本地持久化存储集合，统一区分合成后端与真实环境存储。
 final class HostStores {
   const HostStores({
     required this.place,
     required this.campus,
+    required this.campusCard,
     required this.reminder,
     required this.bykcFilter,
     required this.cgyyDefaults,
@@ -31,6 +35,13 @@ final class HostStores {
               allowedKeys: UiPlaceKeys.all,
               values: preferences,
             ),
+      campusCard: AccountPreferences(
+        scope: scope,
+        kind: 'campus-card',
+        decode: CampusCardSettings.decode,
+        encode: (settings) => settings.encode(),
+        values: memoryPreferences ? MemoryPreferenceValues() : preferences,
+      ),
       campus: memoryPreferences
           ? MemoryCampusPreferenceStore()
           : PreferencesCampusPreferenceStore(scope: scope, values: preferences),
@@ -61,8 +72,21 @@ final class HostStores {
     );
   }
 
+  HostLocalDataStores forLocalData(GradeScoreStore grades) =>
+      HostLocalDataStores(
+        campusPreferenceStore: campus,
+        campusCardStore: campusCard,
+        placeStore: place,
+        recentFeatureStore: recentFeature,
+        bykcFilterStore: bykcFilter,
+        reminderStore: reminder,
+        cgyyDefaultsStore: cgyyDefaults,
+        gradeScoreStore: grades,
+      );
+
   final PlacePreferenceStore place;
   final CampusPreferenceStore campus;
+  final AccountPreferences<CampusCardSettings> campusCard;
   final YgdkReminderStore reminder;
   final BykcCourseFilterStore bykcFilter;
   final CgyyReservationDefaultsStore cgyyDefaults;
