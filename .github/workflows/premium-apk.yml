@@ -1,0 +1,140 @@
+name: UBAA Premium · 发布 APK
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布到本仓库的 GitHub Releases（取消勾选仅生成签名 APK）
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+concurrency:
+  group: premium-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    outputs:
+      revision: ${{ steps.compile.outputs.revision }}
+      artifact: ${{ steps.unsigned.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/flutter
+        with:
+          use-cache: 'false'
+      - name: 准备 Android 构建组件
+        shell: bash
+        run: |
+          source scripts/tools/versions.env
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" "platforms;android-$ANDROID_API" "build-tools;$ANDROID_BUILD_TOOLS" \
+            "ndk;$ANDROID_NDK" "cmake;$ANDROID_CMAKE"
+      - name: 准备 Gradle Wrapper
+        working-directory: apps/ubaa_flutter/android
+        run: |
+          just flutter precache --android
+          wrapper="$UBAA_FLUTTER_HOME/bin/cache/artifacts/gradle_wrapper"
+          install -m 0755 "$wrapper/gradlew" gradlew
+          install -m 0644 "$wrapper/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar
+          ./gradlew --version
+      - name: 编译通用 Release APK
+        id: compile
+        run: python3 scripts/release/premium_apk.py build
+      - id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk-${{ github.run_attempt }}
+          path: apps/ubaa_flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: premium-android
+    timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.signed.outputs.artifact-id }}
+      tag: ${{ steps.sign.outputs.tag }}
+      filename: ${{ steps.sign.outputs.filename }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: apps/ubaa_flutter/build/app/outputs/flutter-apk
+      - name: 准备签名与检查工具
+        shell: bash
+        run: |
+          source scripts/tools/versions.env
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" "build-tools;$ANDROID_BUILD_TOOLS"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_BUILD_TOOLS" >> "$GITHUB_ENV"
+      - name: 签名并核验包名、版本、架构与证书
+        id: sign
+        shell: bash
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+          PREMIUM_ANDROID_KEYSTORE_BASE64: ${{ secrets.PREMIUM_ANDROID_KEYSTORE_BASE64 }}
+          PREMIUM_ANDROID_STORE_PASSWORD: ${{ secrets.PREMIUM_ANDROID_STORE_PASSWORD }}
+        run: |
+          umask 077
+          : "${PREMIUM_ANDROID_KEYSTORE_BASE64:?缺少 Premium 签名文件}"
+          : "${PREMIUM_ANDROID_STORE_PASSWORD:?缺少 Premium 签名密码}"
+          mkdir -p .sign/android/premium
+          trap 'rm -f .sign/android/premium/{release.p12,password}' EXIT
+          printf '%s' "$PREMIUM_ANDROID_KEYSTORE_BASE64" | base64 --decode > .sign/android/premium/release.p12
+          printf '%s\n' "$PREMIUM_ANDROID_STORE_PASSWORD" > .sign/android/premium/password
+          unset PREMIUM_ANDROID_KEYSTORE_BASE64 PREMIUM_ANDROID_STORE_PASSWORD
+          python3 scripts/release/premium_apk.py sign "$REVISION"
+      - id: signed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: UBAA-Premium-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            dist/premium/*.apk
+            dist/premium/*.apk.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: sign
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+      - name: 发布本次签名 APK 和 SHA-256
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.sign.outputs.tag }}
+          APK: ${{ needs.sign.outputs.filename }}
+        run: |
+          sha256sum --check "$APK.sha256"
+          gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "UBAA Premium $TAG" \
+            --notes "Android 通用安装包，支持与普通版共存。源码提交 $GITHUB_SHA。"

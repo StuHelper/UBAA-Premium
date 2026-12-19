@@ -2,7 +2,19 @@
 
 <img src="packages/ubaa_ui/assets/icons/app_icon.png" width="112" alt="UBAA 图标">
 
-# UBAA
+# UBAA Premium
+
+[**下载 Android 增强版**](https://github.com/StuHelper/UBAA-Premium/releases/latest) · [发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml) · [同步和签名说明](docs/runbooks/premium-android.md)
+
+本仓库只在 GitHub 发布黑金图标的 Android 增强版。它可与普通版同时安装，登录和本地数据各自独立。
+
+</div>
+
+---
+
+## 上游项目 [BUAASubnet/UBAA](https://github.com/BUAASubnet/UBAA)
+
+以下介绍、其他平台下载和贡献指南来自普通版。
 
 **智慧北航 Remake：北航学生的一站式校园助手**
 
@@ -19,8 +31,6 @@
 ![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20HarmonyOS%20%7C%20Desktop-2fb67c.svg?style=flat)
 
 [**下载安装与使用指南**](docs/README.md#用户) · [功能一览](#功能一览) · [问题反馈](https://github.com/BUAASubnet/UBAA/issues)
-
-</div>
 
 ---
 
