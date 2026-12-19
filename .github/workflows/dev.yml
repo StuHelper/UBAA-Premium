@@ -41,6 +41,14 @@ jobs:
             event_sha=$(git rev-parse --verify --quiet --end-of-options "$candidate^{commit}" || true)
           fi
           base=$event_sha
+          # 增强仓库的旧 dev 早于结构基线，首次同步使用已合入的 main，避免重建过期工具链。
+          # 变更范围仍以推送前的 dev 为准，所有受影响模块照常检查。
+          if [[ "$GITHUB_REPOSITORY" == 'StuHelper/UBAA-Premium' && -z "$PR_BASE_SHA" && -n "$base" ]] &&
+             ! git cat-file -e "$base:scripts/check/structure/baseline/C1-Rust.json" 2>/dev/null &&
+             git cat-file -e origin/main:scripts/check/structure/baseline/C1-Rust.json 2>/dev/null &&
+             git merge-base --is-ancestor origin/main HEAD; then
+            base=$(git rev-parse origin/main)
+          fi
           if [[ -z "$base" ]]; then
             head=$(git rev-parse HEAD)
             base=$(git merge-base origin/main HEAD 2>/dev/null || true)

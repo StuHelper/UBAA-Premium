@@ -421,6 +421,10 @@ git() {
   case "$*" in
     "rev-parse --verify --quiet --end-of-options $BEFORE_COMMIT^{commit}") printf '%s\\n' "$BEFORE_COMMIT" ;;
     "rev-parse --verify --quiet --end-of-options $PR_COMMIT^{commit}") printf '%s\\n' "$PR_COMMIT" ;;
+    "cat-file -e $BEFORE_COMMIT:scripts/check/structure/baseline/C1-Rust.json") [[ "$HAS_BASELINE" == true ]] ;;
+    'cat-file -e origin/main:scripts/check/structure/baseline/C1-Rust.json') return 0 ;;
+    'merge-base --is-ancestor origin/main HEAD') [[ "$ANCESTOR" == true ]] ;;
+    'rev-parse origin/main') printf '%s\\n' "$FORK" ;;
     'merge-base origin/main HEAD') [[ -n "$FORK" ]] && printf '%s\\n' "$FORK" ;;
     'rev-parse HEAD') printf '%s\\n' "$HEAD_SHA" ;;
     'rev-parse HEAD~1') printf '%s\\n' "$PARENT_SHA" ;;
@@ -431,19 +435,26 @@ git() {
   const cases = [
     ["PR", pr, before, fork, pr, pr],
     ["普通推送", "", before, fork, before, before],
+    ["增强仓库初次同步仍检查所有变更", "", before, fork, fork, before, true],
+    ["增强仓库后续推送", "", before, fork, before, before, true, true],
+    ["增强仓库未合入主线", "", before, fork, before, before, true, false, false],
+    ["增强仓库 PR", pr, before, fork, pr, pr, true],
     ["手动触发", "", "", fork, fork, ""],
     ["首次推送", "", "0".repeat(40), fork, fork, ""],
     ["推送前提交不可解析", "", missing, fork, fork, ""],
     ["与 main 同提交", "", "", head, parent, ""],
     ["缺少 main 远端引用", "", "", "", parent, ""],
   ];
-  for (const [index, [label, prBase, eventBefore, branchBase, expected, eventSha]] of cases.entries()) {
+  for (const [index, [label, prBase, eventBefore, branchBase, expected, eventSha,
+    premium = false, hasBaseline = false, ancestor = true]] of cases.entries()) {
     const output = join(temp, `output-${index}`);
     const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", fakeGit + resolver.run], {
       encoding: "utf8",
       env: {
         ...process.env, HEAD_SHA: head, PARENT_SHA: parent, FORK: branchBase,
         PR_COMMIT: pr, BEFORE_COMMIT: before, PR_BASE_SHA: prBase, BEFORE_SHA: eventBefore,
+        GITHUB_REPOSITORY: premium ? "StuHelper/UBAA-Premium" : "BUAASubnet/UBAA",
+        HAS_BASELINE: String(hasBaseline), ANCESTOR: String(ancestor),
         GITHUB_OUTPUT: output,
       },
     });
