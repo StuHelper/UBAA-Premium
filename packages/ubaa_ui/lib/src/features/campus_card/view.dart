@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../shared/dialogs/confirmation.dart';
 import '../../theme.dart';
+import 'balance.dart';
+import 'controls.dart';
+import 'dialogs.dart';
 
 class CampusCardView extends StatefulWidget {
   const CampusCardView({
@@ -139,13 +141,7 @@ class _CampusCardViewState extends State<CampusCardView> {
   Future<void> _confirm(int cents, String wallet) async {
     setState(() => _confirming = true);
     try {
-      final confirmed = await uiConfirmIrreversible(
-        context,
-        title: '确认校园卡充值',
-        message:
-            '使用${campusCardWalletName(wallet)}支付 ¥${campusCardYuan(cents)}。如有同类未支付订单，将关闭旧订单再创建新订单。',
-        action: '确认充值',
-      );
+      final confirmed = await confirmCampusRecharge(context, cents, wallet);
       if (confirmed && mounted) {
         await widget.onRecharge(cents, wallet);
         if (mounted) await _loadBalance();
@@ -159,7 +155,7 @@ class _CampusCardViewState extends State<CampusCardView> {
     final saved = await showDialog<CampusCardSettings>(
       context: context,
       builder: (_) =>
-          _SettingsDialog(wallets: _wallets, current: widget.settings),
+          QuickRechargeSettings(wallets: _wallets, current: widget.settings),
     );
     if (saved == null || !mounted) return;
     try {
@@ -178,162 +174,82 @@ class _CampusCardViewState extends State<CampusCardView> {
     }
   }
 
-  Widget _balancePanel(BuildContext context, bool busy) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Card(
-      color: colors.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-          children: [
-            const Icon(Icons.account_balance_wallet_outlined),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('校园卡余额', style: text.labelLarge),
-                  Text(
-                    _balance == null ? '—' : '¥${campusCardYuan(_balance!)}',
-                    style: text.headlineSmall,
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: '刷新航财通余额',
-              onPressed: busy || _balanceLoading ? null : _loadBalance,
-              icon: const Icon(Icons.refresh),
-            ),
-            IconButton(
-              tooltip: '快捷充值设置',
-              onPressed:
-                  busy || _loading || _wallets.isEmpty || widget.onSave == null
-                  ? null
-                  : _settings,
-              icon: const Icon(Icons.settings_outlined),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _amountFields(TextTheme text, bool busy, int? cents) => [
-    Text('充值金额', style: text.titleMedium),
-    const SizedBox(height: 10),
-    Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final preset in [1000, 2000, 5000, 10000])
-          ChoiceChip(
-            label: Text('¥${preset ~/ 100}'),
-            selected: cents == preset,
-            onSelected: busy
-                ? null
-                : (_) => setState(() {
-                    _amountEdited = true;
-                    _amount.text = campusCardYuan(preset);
-                  }),
-          ),
-      ],
-    ),
-    const SizedBox(height: 12),
-    TextField(
-      enabled: !busy,
-      controller: _amount,
-      onChanged: (_) => setState(() => _amountEdited = true),
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: '自定义金额（元）',
-        errorText: _amount.text.isNotEmpty && (cents == null || cents == 0)
-            ? '请输入大于 0 且最多两位小数的金额'
-            : null,
-      ),
-    ),
-    const SizedBox(height: 24),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     final cents = campusCardCents(_amount.text);
     final wallet = _selected;
     final busy = widget.paying || _confirming;
+    final ready = !busy && !_loading && _error == null && _wallets.isNotEmpty;
     return ListView(
-      padding: UbaaTheme.pageInsets(context, top: 12),
+      padding: UbaaTheme.pageInsets(context, top: 12, bottom: 32),
       children: [
         Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: 520),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _balancePanel(context, busy),
-                if (_balanceFailed) const Text('暂时无法读取航财通余额。'),
-                const SizedBox(height: 24),
-                ..._amountFields(text, busy, cents),
-                Row(
-                  children: [
-                    Expanded(child: Text('数币钱包', style: text.titleMedium)),
-                    IconButton(
-                      tooltip: '刷新已绑定钱包',
-                      onPressed: _loading || busy ? null : _load,
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ],
+                CampusCardBalance(
+                  cents: _balance,
+                  loading: _balanceLoading,
+                  failed: _balanceFailed,
+                  onRefresh: busy || _balanceLoading ? null : _loadBalance,
+                  onSettings: ready && widget.onSave != null ? _settings : null,
                 ),
-                if (_loading)
-                  const LinearProgressIndicator()
-                else if (_error case final error?)
-                  Text(error)
-                else if (_wallets.isEmpty)
-                  const Text('未找到可用的数币钱包，请先在航财通绑定。')
-                else
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: _wallets.contains(wallet) ? wallet : null,
-                    hint: const Text('选择本次支付的钱包'),
-                    items: [
-                      for (final code in _wallets)
-                        DropdownMenuItem(
-                          value: code,
-                          child: Text(campusCardWalletName(code)),
-                        ),
-                    ],
-                    onChanged: busy
-                        ? null
-                        : (value) => setState(() {
-                            _walletEdited = true;
-                            _selected = value;
-                          }),
-                  ),
                 const SizedBox(height: 24),
-                FilledButton(
-                  onPressed:
-                      busy ||
-                          widget.needsReview ||
-                          _loading ||
-                          _error != null ||
-                          cents == null ||
-                          cents == 0 ||
-                          wallet == null ||
-                          !_wallets.contains(wallet)
+                RechargeAmountField(
+                  controller: _amount,
+                  cents: cents,
+                  onChanged: busy
                       ? null
-                      : () => _confirm(cents, wallet),
-                  child: Text(widget.paying ? '正在充值…' : '充值'),
+                      : () => setState(() => _amountEdited = true),
                 ),
+                const SizedBox(height: 12),
+                RechargeWallet(
+                  wallets: _wallets,
+                  selected: wallet,
+                  loading: _loading,
+                  error: _error,
+                  onRefresh: _loading || busy ? null : _load,
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() {
+                          _walletEdited = true;
+                          _selected = value;
+                        }),
+                ),
+                const SizedBox(height: 24),
                 if (widget.message case final message?) ...[
+                  _PaymentNotice(
+                    message: message,
+                    needsReview: widget.needsReview,
+                  ),
                   const SizedBox(height: 12),
-                  Text(message),
                 ],
                 if (widget.needsReview)
-                  TextButton(
-                    onPressed: widget.onReview,
+                  OutlinedButton(
+                    onPressed: busy ? null : widget.onReview,
                     child: const Text('已核对交费记录'),
+                  )
+                else
+                  FilledButton(
+                    key: const ValueKey('campus-card-pay'),
+                    onPressed:
+                        ready &&
+                            cents != null &&
+                            cents > 0 &&
+                            wallet != null &&
+                            _wallets.contains(wallet)
+                        ? () => _confirm(cents, wallet)
+                        : null,
+                    child: Text(
+                      widget.paying
+                          ? '正在充值…'
+                          : cents == null || cents == 0
+                          ? '充值'
+                          : '充值 ¥${campusCardYuan(cents)}',
+                    ),
                   ),
               ],
             ),
@@ -344,94 +260,36 @@ class _CampusCardViewState extends State<CampusCardView> {
   }
 }
 
-class _SettingsDialog extends StatefulWidget {
-  const _SettingsDialog({required this.wallets, required this.current});
-  final List<String> wallets;
-  final CampusCardSettings? current;
-  @override
-  State<_SettingsDialog> createState() => _SettingsDialogState();
-}
+class _PaymentNotice extends StatelessWidget {
+  const _PaymentNotice({required this.message, required this.needsReview});
 
-class _SettingsDialogState extends State<_SettingsDialog> {
-  late final _threshold = TextEditingController(
-    text: campusCardYuan(widget.current?.thresholdCents ?? 1000),
-  );
-  late final _recharge = TextEditingController(
-    text: campusCardYuan(widget.current?.rechargeCents ?? 5000),
-  );
-  late String? _wallet = widget.wallets.contains(widget.current?.wallet)
-      ? widget.current!.wallet
-      : widget.wallets.length == 1
-      ? widget.wallets.single
-      : null;
-
-  @override
-  void dispose() {
-    _threshold.dispose();
-    _recharge.dispose();
-    super.dispose();
-  }
+  final String message;
+  final bool needsReview;
 
   @override
   Widget build(BuildContext context) {
-    final limit = campusCardCents(_threshold.text);
-    final amount = campusCardCents(_recharge.text);
-    final wallet = _wallet;
-    return AlertDialog(
-      title: const Text('快捷充值设置'),
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 20,
+    final colors = Theme.of(context).colorScheme;
+    final accent = needsReview
+        ? UbaaTheme.warning(colors)
+        : colors.onSurfaceVariant;
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: wallet,
-            decoration: const InputDecoration(labelText: '默认数币钱包'),
-            isExpanded: true,
-            items: [
-              for (final code in widget.wallets)
-                DropdownMenuItem(
-                  value: code,
-                  child: Text(campusCardWalletName(code)),
-                ),
-            ],
-            onChanged: (value) => setState(() => _wallet = value),
+          Icon(
+            needsReview
+                ? Icons.pending_actions_rounded
+                : Icons.info_outline_rounded,
+            size: 20,
+            color: accent,
           ),
-          TextField(
-            controller: _threshold,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: '余额阈值（元）'),
-            onChanged: (_) => setState(() {}),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(message, style: TextStyle(color: accent)),
           ),
-          TextField(
-            controller: _recharge,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: '快捷充值金额（元）'),
-            onChanged: (_) => setState(() {}),
-          ),
-          const Text('余额低于阈值时，首页「待办」会提示。点击充值按钮才会扣款；如有同类未支付订单，会关闭旧订单。'),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed:
-              wallet == null || limit == null || amount == null || amount == 0
-              ? null
-              : () => Navigator.pop(
-                  context,
-                  CampusCardSettings(
-                    wallet: wallet,
-                    thresholdCents: limit,
-                    rechargeCents: amount,
-                  ),
-                ),
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

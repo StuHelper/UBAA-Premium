@@ -54,23 +54,29 @@ class _Payments implements CampusCardService {
   int walletReads = 0;
   int currentBalance = 4200;
   bool unknown = false;
+  bool offline = false;
+  List<String> boundWallets = ['icbc', 'ccb'];
+  Completer<void>? gate;
   final submitted = <(int, String)>[];
 
   @override
   Future<int> balance() async {
     balanceReads++;
+    if (offline) throw StateError('合成余额查询错误');
     return currentBalance;
   }
 
   @override
   Future<List<String>> wallets() async {
     walletReads++;
-    return ['icbc', 'ccb'];
+    if (offline) throw StateError('合成钱包查询错误');
+    return boundWallets;
   }
 
   @override
   Future<CampusCardPayment> recharge(int cents, String wallet) async {
     submitted.add((cents, wallet));
+    await gate?.future;
     if (unknown) {
       throw const UiError(
         code: UbaaErrorCode.outcomeUnknown,
@@ -91,13 +97,16 @@ Future<void> _open(
   Future<void> Function(CampusCardSettings)? save,
   Size size = const Size(430, 1050),
   double textScale = 1,
+  bool dark = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
-      theme: UbaaTheme.light().copyWith(platform: TargetPlatform.windows),
+      theme: (dark ? UbaaTheme.dark() : UbaaTheme.light()).copyWith(
+        platform: TargetPlatform.windows,
+      ),
       builder: (context, child) => MediaQuery.withClampedTextScaling(
         minScaleFactor: textScale,
         maxScaleFactor: textScale,
@@ -122,7 +131,7 @@ void main() {
     final payments = _Payments();
     await _open(tester, portal, payments);
 
-    final quickPay = find.widgetWithText(FilledButton, '充值 ¥50.00');
+    final quickPay = find.widgetWithText(FilledButton, '充值 ¥50');
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('home-todos')),
@@ -130,7 +139,9 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('校园卡余额 ¥9.99'), findsOneWidget);
+    expect(find.text('校园卡余额'), findsOneWidget);
+    expect(find.text('¥9.99'), findsOneWidget);
+    expect(find.text('校园卡'), findsNothing);
     expect(find.text('中国工商银行钱包'), findsOneWidget);
     expect(portal.reads, 1);
     expect(payments.balanceReads, 0);
@@ -151,7 +162,7 @@ void main() {
     final payments = _Payments();
     await _open(tester, portal, payments);
     final refresh = find.byTooltip('刷新');
-    final quickPay = find.widgetWithText(FilledButton, '充值 ¥50.00');
+    final quickPay = find.widgetWithText(FilledButton, '充值 ¥50');
     expect(quickPay, findsOneWidget);
 
     portal.balance = '10.00';
@@ -175,7 +186,7 @@ void main() {
   testWidgets('付款未确认时只显示核对入口，刷新也不能再次付款', (tester) async {
     final payments = _Payments()..unknown = true;
     await _open(tester, _Portal(), payments);
-    final pay = find.widgetWithText(FilledButton, '充值 ¥50.00');
+    final pay = find.widgetWithText(FilledButton, '充值 ¥50');
     await tester.ensureVisible(pay);
     await tester.pumpAndSettle();
     await tester.tap(pay);
@@ -185,6 +196,14 @@ void main() {
     expect(pay, findsNothing);
     expect(find.text('充值结果待核对'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '查看'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, '查看'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('campus-card-pay')), findsNothing);
+    await tester.tap(find.widgetWithText(OutlinedButton, '已核对交费记录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('campus-card-pay')), findsNothing);
     expect(payments.submitted, [(5000, 'icbc')]);
   });
 
@@ -192,7 +211,7 @@ void main() {
     final portal = _Portal();
     final payments = _Payments();
     await _open(tester, portal, payments, save: (_) async {});
-    final lowBalance = find.text('校园卡余额 ¥9.99');
+    final lowBalance = find.text('¥9.99');
     await tester.ensureVisible(lowBalance);
     await tester.pumpAndSettle();
     await tester.tap(lowBalance);
@@ -206,9 +225,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '0.10');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '充值'));
+    await tester.tap(find.widgetWithText(FilledButton, '充值 ¥0.10'));
     await tester.pumpAndSettle();
     expect(payments.submitted, isEmpty);
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('¥0.10')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('中国建设银行钱包')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('未支付订单'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, '确认充值'));
     await tester.pumpAndSettle();
@@ -274,5 +303,129 @@ void main() {
     await tester.tap(quickPay);
     await tester.pumpAndSettle();
     expect(payments.submitted, [(10, 'ccb')]);
+  });
+
+  testWidgets('深色窄屏和大字下完整展示钱包与金额，付款中不能重复提交', (tester) async {
+    final payments = _Payments()..gate = Completer<void>();
+    await _open(
+      tester,
+      _Portal(),
+      payments,
+      size: const Size(320, 760),
+      dark: true,
+      textScale: 1.6,
+      settings: const CampusCardSettings(
+        wallet: 'psbc',
+        thresholdCents: 1200,
+        rechargeCents: 10000,
+      ),
+    );
+    final pay = find.widgetWithText(FilledButton, '充值 ¥100');
+    await tester.ensureVisible(pay);
+    await tester.pumpAndSettle();
+    expect(find.text('中国邮政储蓄银行钱包'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(pay);
+    await tester.pump();
+    expect(find.text('正在充值…'), findsOneWidget);
+    expect(pay, findsNothing);
+    expect(payments.submitted, [(10000, 'psbc')]);
+    payments.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('已支付 ¥100.00。'), findsOneWidget);
+    expect(find.byTooltip('关闭充值提示'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏大字下余额标题仍在一行，只有一个钱包时直接显示名称', (tester) async {
+    final payments = _Payments()..boundWallets = ['psbc'];
+    await _open(
+      tester,
+      _Portal(),
+      payments,
+      size: const Size(340, 810),
+      textScale: 1.45,
+      save: (_) async {},
+    );
+    await tester.ensureVisible(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.text('校园卡余额')).height,
+      lessThanOrEqualTo(tester.getSize(find.byTooltip('刷新航财通余额')).height),
+    );
+    expect(find.text('中国邮政储蓄银行钱包'), findsOneWidget);
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    expect(tester.takeException(), isNull);
+    expect(payments.submitted, isEmpty);
+  });
+
+  testWidgets('宽屏双列待办仍可从余额进入充值页，点击金额不扣款', (tester) async {
+    final payments = _Payments();
+    await _open(tester, _Portal(), payments, size: const Size(1170, 890));
+    final amount = find.text('¥9.99');
+    await tester.ensureVisible(amount);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(amount);
+    await tester.pumpAndSettle();
+    expect(find.text('¥42.00'), findsOneWidget);
+    expect(payments.submitted, isEmpty);
+  });
+
+  testWidgets('预设和手输金额保持一致，取消确认不会提交，错误金额禁用充值', (tester) async {
+    final payments = _Payments();
+    await _open(tester, _Portal(), payments, dark: true);
+    await tester.ensureVisible(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('¥20'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '20.00',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '充值 ¥20.00'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '12.345');
+    await tester.pump();
+    expect(find.textContaining('两位小数'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const ValueKey('campus-card-pay')))
+          .onPressed,
+      isNull,
+    );
+    expect(payments.submitted, isEmpty);
+  });
+
+  testWidgets('航财通不可用时不伪造零余额，刷新钱包后才可付款', (tester) async {
+    final payments = _Payments()..offline = true;
+    await _open(tester, _Portal(), payments);
+    await tester.ensureVisible(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    expect(find.text('¥0.00'), findsNothing);
+    expect(find.textContaining('暂时无法读取'), findsNWidgets(2));
+    final pay = find.byKey(const ValueKey('campus-card-pay'));
+    expect(tester.widget<FilledButton>(pay).onPressed, isNull);
+    payments.offline = false;
+    payments.boundWallets = [];
+    await tester.tap(find.byTooltip('刷新航财通余额'));
+    await tester.tap(find.byTooltip('刷新已绑定钱包'));
+    await tester.pumpAndSettle();
+    expect(find.text('¥42.00'), findsOneWidget);
+    expect(find.textContaining('未找到可用'), findsOneWidget);
+    expect(tester.widget<FilledButton>(pay).onPressed, isNull);
+    payments.boundWallets = ['icbc'];
+    await tester.tap(find.byTooltip('刷新已绑定钱包'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(pay).onPressed, isNotNull);
+    expect(payments.submitted, isEmpty);
   });
 }

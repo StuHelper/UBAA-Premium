@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../common/tag.dart';
 import '../../shared/dialogs/confirmation.dart';
-import '../home/todo_grid.dart' show HomeTodoGridScope;
+import '../../theme.dart';
+import 'balance.dart';
 
 class CampusCardHome {
   CampusCardHome(this.changed);
@@ -196,88 +196,120 @@ class CampusCardHome {
     final settings = this.settings;
     final balance = _balance;
     final low = settings?.promptsFor(balance) ?? false;
-    final message = this.message;
     if (!low && message == null && !paying) return null;
-    final action = needsReview
-        ? TextButton(onPressed: open, child: const Text('查看'))
-        : low
-        ? FilledButton(
-            onPressed: connecting || paying || _refresh != null
-                ? null
-                : () => recharge(settings!.rechargeCents, settings.wallet),
-            child: Text('充值 ¥${campusCardYuan(settings!.rechargeCents)}'),
-          )
-        : message != null
-        ? IconButton(
-            tooltip: '关闭充值提示',
-            onPressed: () => _mutate(() => this.message = null),
-            icon: const Icon(Icons.close),
-          )
-        : null;
+    final quick = low && !needsReview && !paying;
     return _CardReminder(
-      low: low,
-      title: low ? '校园卡余额 ¥${campusCardYuan(balance!)}' : '校园卡充值',
-      detail:
-          message ??
-          (paying ? '正在充值…' : campusCardWalletName(settings!.wallet)),
-      action: action,
+      balance: quick ? balance : null,
+      detail: paying
+          ? '正在充值…'
+          : message ?? campusCardWalletName(settings!.wallet),
       onTap: open,
+      action: quick
+          ? _quickButton(settings!)
+          : needsReview
+          ? TextButton(onPressed: open, child: const Text('查看'))
+          : paying
+          ? null
+          : IconButton(
+              tooltip: '关闭充值提示',
+              onPressed: () => _mutate(() => message = null),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+    );
+  }
+
+  Widget _quickButton(CampusCardSettings settings) {
+    final cents = settings.rechargeCents;
+    final amount = cents % 100 == 0 ? '${cents ~/ 100}' : campusCardYuan(cents);
+    return Semantics(
+      hint: '直接使用${campusCardWalletName(settings.wallet)}支付',
+      child: FilledButton.tonal(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        onPressed: connecting || _refresh != null
+            ? null
+            : () => recharge(cents, settings.wallet),
+        child: Text('充值 ¥$amount'),
+      ),
     );
   }
 }
 
 class _CardReminder extends StatelessWidget {
   const _CardReminder({
-    required this.low,
-    required this.title,
+    required this.balance,
     required this.detail,
     required this.action,
     required this.onTap,
   });
 
-  final bool low;
-  final String title, detail;
+  final int? balance;
+  final String detail;
   final Widget? action;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final stretch = HomeTodoGridScope.stretchOf(context);
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final amount = balance;
     return Card(
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-          child: Row(
-            crossAxisAlignment: stretch
-                ? CrossAxisAlignment.stretch
-                : CrossAxisAlignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    UiTag(
-                      '校园卡',
-                      icon: Icons.account_balance_wallet_outlined,
-                      tone: low ? UiTagTone.warning : UiTagTone.primary,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(title, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 2),
-                    Text(detail, style: theme.textTheme.labelLarge),
-                  ],
-                ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 3,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.credit_card_rounded,
+                        size: 17,
+                        color: amount == null
+                            ? colors.primary
+                            : UbaaTheme.warning(colors),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          amount == null ? '校园卡充值' : '校园卡余额',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                  if (amount != null) CampusCardAmount(amount, size: 26),
+                  Text(
+                    detail,
+                    style: amount == null
+                        ? theme.textTheme.bodyMedium
+                        : theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                  ),
+                ],
               ),
-              if (action != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Center(child: action),
-                ),
+              ?action,
             ],
           ),
         ),
