@@ -52,6 +52,8 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r'secrets\.(\w+)', str(workflow))),
                          {'PREMIUM_ANDROID_KEYSTORE_BASE64', 'PREMIUM_ANDROID_STORE_PASSWORD'})
         self.assertEqual(install['needs'], 'sign')
+        self.assertEqual(install.get('strategy', {}).get('matrix', {}).get('api'), ['30', '36', '37.0'])
+        self.assertEqual(install['steps'][-1]['env']['ANDROID_TEST_API'], '${{ matrix.api }}')
         self.assertNotIn('environment', install)
         self.assertNotIn('secrets.', str(install))
         self.assertIn('premium-install.sh', str(install))
@@ -152,7 +154,7 @@ class PremiumReleaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for name, body in {
-                'cmdline-tools/latest/bin/sdkmanager': 'exit 0',
+                'cmdline-tools/latest/bin/sdkmanager': 'echo "$*" > sdk-image',
                 'cmdline-tools/latest/bin/avdmanager': 'read -r answer',
                 'emulator/emulator': 'exec sleep 30',
                 'platform-tools/adb': '''
@@ -161,6 +163,7 @@ shift 2
 echo "$*" >> calls
 case "$*" in
   "shell getprop sys.boot_completed") echo 1 ;;
+  "shell getprop ro.build.version.sdk") echo 37 ;;
   "shell getprop ro.product.cpu.abilist") echo x86_64,arm64-v8a ;;
   "shell dumpsys package cn.edu.ubaa.premium")
     echo "versionCode=2301 minSdk=24 targetSdk=37"
@@ -176,17 +179,21 @@ esac''',
             (root / 'current.apk').touch()
             (root / 'previous.apk').touch()
             env = {'ANDROID_HOME': folder, 'RUNNER_TEMP': folder, 'PATH': '/usr/bin:/bin',
+                   'ANDROID_TEST_API': '37.0',
                    'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
             def check(build):
                 return subprocess.run(['bash', script, 'current.apk', build], cwd=root, env=env,
                                       capture_output=True, text=True, timeout=10)
             result = check('2301')
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('system-images;android-37.0;google_apis;x86_64', (root / 'sdk-image').read_text())
             installs = [line for line in (root / 'calls').read_text().splitlines() if line.startswith('install ')]
             self.assertEqual(installs, ['install --no-streaming current.apk',
                                         f'install --no-streaming {root}/previous.apk',
                                         'install --no-streaming -r current.apk'])
             self.assertNotEqual(check('2302').returncode, 0)
+            env['ANDROID_TEST_API'] = '36'
+            self.assertNotEqual(check('2301').returncode, 0)
 
 
 if __name__ == '__main__':

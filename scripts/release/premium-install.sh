@@ -11,8 +11,8 @@ build=${2:?需要 Android 构建号}
 package=cn.edu.ubaa.premium
 previous="$RUNNER_TEMP/previous.apk"
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-# Android 11 的 Google APIs x86_64 镜像支持 ARM 二进制翻译，安装前再核对实际 ABI。
-image='system-images;android-30;google_apis;x86_64'
+api=${ANDROID_TEST_API:?需要 Android 系统镜像版本}
+image="system-images;android-$api;google_apis;x86_64"
 export ANDROID_AVD_HOME="$RUNNER_TEMP/premium-avd"
 mkdir -p "$ANDROID_AVD_HOME"
 "$tools/sdkmanager" --install 'platform-tools' 'emulator' "$image"
@@ -33,8 +33,11 @@ for ((attempt=0; attempt<150; attempt++)); do
   sleep 2
 done
 [[ "$("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
+# 镜像版本可能含次版本号（如 37.0），系统属性只报告主 API。核对 ARM 支持后再安装。
+sdk=$("${adb[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
 abis=$("${adb[@]}" shell getprop ro.product.cpu.abilist | tr -d '\r')
-echo "模拟器支持的 ABI 为 $abis"
+echo "模拟器 API 为 $sdk，支持的 ABI 为 $abis"
+[[ "$sdk" == "${api%%.*}" ]]
 [[ ",$abis," == *,arm64-v8a,* ]]
 
 check_installed_version() {

@@ -119,6 +119,11 @@ jobs:
 
   install:
     needs: sign
+    name: 安装与升级 · API ${{ matrix.api }}
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['30', '36', '37.0']
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -144,6 +149,7 @@ jobs:
       - name: 在全新 Android 模拟器验证安装和升级
         working-directory: dist/premium
         env:
+          ANDROID_TEST_API: ${{ matrix.api }}
           APK: ${{ needs.sign.outputs.filename }}
           BUILD: ${{ needs.sign.outputs.build }}
         run: |

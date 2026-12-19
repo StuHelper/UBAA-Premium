@@ -45,7 +45,7 @@ git switch premium-dev
 
 [工作流](../../.github/workflows/premium-apk.yml)把编译、签名、安装验证、发布分成四个作业。只有签名作业使用限于 `main` 的 `premium-android` 环境。环境中保存专用 PKCS#12 文件的 Base64 值 `PREMIUM_ANDROID_KEYSTORE_BASE64` 和密码 `PREMIUM_ANDROID_STORE_PASSWORD`。密钥别名为 `ubaa-premium`。使用与普通版一致的 APK Signature Scheme v2，继续使用 Premium 自己的签名证书。签名后校验[公开证书指纹和安装包内容](../../scripts/release/premium_apk.py)，防止误发原版或混入其他架构。
 
-发布前，工作流在[临时 Android 模拟器](../../scripts/release/premium-install.sh)上验证签名包能首次安装。有上一版正式包时，还会从该版本覆盖升级并检查构建号与 ABI。安装验证不启动应用。手机提示证书异常时，先核对下载文件的 SHA-256 与 Release 的校验文件，保留旧版和本地数据，记录系统版本及安装错误码。
+发布前，工作流分别在 Android 11、16、17 的[临时模拟器](../../scripts/release/premium-install.sh)上验证签名包能首次安装。有上一版正式包时，还会从该版本覆盖升级并检查构建号与 ABI。安装验证不启动应用。手机提示证书异常时，先核对下载文件的 SHA-256 与 Release 的校验文件，保留旧版和本地数据，记录系统版本及安装错误码。
 
 本机密钥库和密码文件保存在被 Git 忽略的 `.sign/android/premium/`。请单独加密备份，切勿提交或放入构建产物。删除工作目录或执行 `git clean -fdx` 会丢失本地材料。更换签名密钥会影响现有用户升级。
 
