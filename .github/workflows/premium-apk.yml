@@ -181,6 +181,17 @@ jobs:
           APK: ${{ needs.sign.outputs.filename }}
         run: |
           sha256sum --check "$APK.sha256"
+          read -r digest _ < "$APK.sha256"
           gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "UBAA Premium $TAG" \
-            --notes "仅适用于 arm64-v8a 安卓设备。请下载 .apk 文件直接安装，支持与普通版共存。已验证签名与模拟器安装。源码提交 $GITHUB_SHA。"
+            --notes-file - <<EOF
+          请下载 **$APK**。仅适用于 arm64-v8a 安卓设备，可与普通版共存。已有 Premium 可直接覆盖安装。
+
+          安装器提示证书缺失或软件包无效时，请核对下方 SHA-256。文件大小相同也可能损坏，校验不符请重新下载，无需卸载旧版。
+
+          **APK SHA-256**
+
+              $digest
+
+          已通过签名校验和 Android 模拟器安装测试。源码提交 $GITHUB_SHA。
+          EOF

@@ -56,8 +56,8 @@ def verify_identity(badging, info):
 
 def verify_certificate(report, expected):
     schemes = re.findall(r'^Verified using (v[\d.]+) scheme .*: true$', report, re.MULTILINE)
-    if schemes != ['v2']:
-        raise ValueError('Premium APK 必须按普通版使用的 APK Signature Scheme v2 验签通过')
+    if not {'v2', 'v3'}.issubset(schemes):
+        raise ValueError('Premium APK 必须通过首版所用的 v2 和 v3 签名校验')
     digests = re.findall(r'certificate SHA-256 digest: ([0-9a-fA-F]{64})$', report, re.MULTILINE)
     if ('Number of signers: 1' not in report.splitlines()
             or {digest.lower() for digest in digests} != {expected}):
@@ -94,12 +94,11 @@ def verify_apk(apk, info, tools):
 
 
 def sign_aligned(tools, aligned, signed):
-    # 与最低 API 24 的普通版采用同一签名方案，显式选择 v2，避免构建工具升级改变默认组合。
+    # 沿用首版的 v2 和 v3 签名，将签名嵌入 APK，分发时无需单独的 v4 文件。
     subprocess.run([
         tools / 'apksigner', 'sign', '--ks', SIGNING / 'release.p12', '--ks-type', 'PKCS12',
         '--ks-key-alias', 'ubaa-premium', '--ks-pass', 'file:' + str(SIGNING / 'password'),
-        '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'true',
-        '--v3-signing-enabled', 'false', '--v4-signing-enabled', 'false',
+        '--v2-signing-enabled', 'true', '--v3-signing-enabled', 'true', '--v4-signing-enabled', 'false',
         '--out', signed, aligned,
     ], check=True)
 

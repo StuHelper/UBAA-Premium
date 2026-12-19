@@ -1,4 +1,5 @@
 """Premium 的发包入口不能复用原版身份，也不能把上游同步变成一次发布。"""
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -67,6 +68,29 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertNotIn('通用安装包', str(publish))
         self.assertNotRegex(str(workflow), r'release-production|scripts/(server|release/stores)/|appgallery|app-store')
 
+    def test_发布说明包含成品摘要且等长损坏时停止发布(self):
+        workflow = yaml.load((ROOT / '.github/workflows/premium-apk.yml').read_text(), Loader=yaml.BaseLoader)
+        publish = workflow['jobs']['publish']['steps'][-1]['run']
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / 'UBAA-Premium-2.3.0-r1-arm64-v8a.apk'
+            apk.write_bytes(b'abc')
+            digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+            apk.with_suffix('.apk.sha256').write_text(f'{digest}  {apk.name}\n')
+            env = {'PATH': '/usr/bin:/bin', 'APK': apk.name, 'TAG': 'v2.3.0-r1',
+                   'GITHUB_REPOSITORY': 'StuHelper/UBAA-Premium', 'GITHUB_SHA': 'c' * 40}
+            def dry_run():
+                command = 'gh() { echo "$*"; cat; }\n' + publish
+                return subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=folder, env=env,
+                                      capture_output=True, text=True, input='', timeout=5)
+            result = dry_run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('--notes-file -', result.stdout)
+            self.assertIn(digest, result.stdout)
+            apk.write_bytes(b'a\x00c')
+            corrupt = dry_run()
+            self.assertNotEqual(corrupt.returncode, 0)
+            self.assertNotIn('release create', corrupt.stdout)
+
     def test_首发完全对齐上游版本和构建号(self):
         from scripts.release.premium_apk import release_info
         config = {'version': '2.3.0', 'build_number': 2300}
@@ -123,21 +147,22 @@ class PremiumReleaseTest(unittest.TestCase):
         from scripts.release.premium_apk import verify_certificate
         certificate = 'a1' * 32
         report = ('Verified using v2 scheme (APK Signature Scheme v2): true\n'
-                  f'Number of signers: 1\nV2 Signer: certificate SHA-256 digest: {certificate}\n')
+                  'Verified using v3 scheme (APK Signature Scheme v3): true\n'
+                  f'Number of signers: 1\nV3.0 Signer: certificate SHA-256 digest: {certificate}\n')
         verify_certificate(report, certificate)
         for invalid, expected in [('', certificate), (report, ''), (report, 'b2' * 32),
                                   (report.replace('signers: 1', 'signers: 2'), certificate),
-                                  (report.replace('true', 'false'), certificate),
-                                  (report + 'Verified using v3 scheme (APK Signature Scheme v3): true\n', certificate)]:
+                                  (report.replace('v2): true', 'v2): false'), certificate),
+                                  (report.replace('v3): true', 'v3): false'), certificate)]:
             with self.assertRaises(ValueError):
                 verify_certificate(invalid, expected)
 
-    def test_沿用增强版密钥按普通版的v2方案签名(self):
+    def test_沿用增强版首发密钥及v2和v3签名(self):
         from scripts.release import premium_apk
         with patch.object(premium_apk.subprocess, 'run') as run:
             premium_apk.sign_aligned(Path('tools'), Path('aligned.apk'), Path('signed.apk'))
         command = run.call_args.args[0]
-        for version, enabled in [(1, 'false'), (2, 'true'), (3, 'false'), (4, 'false')]:
+        for version, enabled in [(2, 'true'), (3, 'true'), (4, 'false')]:
             self.assertEqual(command[command.index(f'--v{version}-signing-enabled') + 1], enabled)
         self.assertIn(premium_apk.SIGNING / 'release.p12', command)
         self.assertEqual(command[command.index('--ks-key-alias') + 1], 'ubaa-premium')
