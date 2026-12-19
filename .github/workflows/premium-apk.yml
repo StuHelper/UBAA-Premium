@@ -48,7 +48,7 @@ jobs:
           install -m 0755 "$wrapper/gradlew" gradlew
           install -m 0644 "$wrapper/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar
           ./gradlew --version
-      - name: 编译通用 Release APK
+      - name: 编译 arm64-v8a Release APK
         id: compile
         run: python3 scripts/release/premium_apk.py build
       - id: unsigned
@@ -69,6 +69,7 @@ jobs:
       artifact: ${{ steps.signed.outputs.artifact-id }}
       tag: ${{ steps.sign.outputs.tag }}
       filename: ${{ steps.sign.outputs.filename }}
+      build: ${{ steps.sign.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,8 +117,47 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  publish:
+  install:
     needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: dist/premium
+      - name: 下载上一份正式 APK 以验证覆盖升级
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ -n "$previous" ]]; then
+            echo "升级起点 $previous"
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern 'UBAA-Premium-*.apk' \
+              --output "$RUNNER_TEMP/previous.apk"
+          fi
+      - name: 在全新 Android 模拟器验证安装和升级
+        working-directory: dist/premium
+        env:
+          APK: ${{ needs.sign.outputs.filename }}
+          BUILD: ${{ needs.sign.outputs.build }}
+        run: |
+          sha256sum --check "$APK.sha256"
+          if [[ ! -w /dev/kvm ]]; then
+            sudo -n chown "$(id -u)" /dev/kvm
+          fi
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          bash "$GITHUB_WORKSPACE/scripts/release/premium-install.sh" "$APK" "$BUILD"
+
+  publish:
+    needs: [sign, install]
     if: inputs.publish
     runs-on: ubuntu-24.04
     permissions:
@@ -136,5 +176,5 @@ jobs:
         run: |
           sha256sum --check "$APK.sha256"
           gh release create "$TAG" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "UBAA Premium $TAG" \
-            --notes "Android 通用安装包，支持与普通版共存。源码提交 $GITHUB_SHA。"
+            --target "$GITHUB_SHA" --latest --title "UBAA Premium $TAG" \
+            --notes "仅适用于 arm64-v8a 安卓设备。请下载 .apk 文件直接安装，支持与普通版共存。已验证签名与模拟器安装。源码提交 $GITHUB_SHA。"

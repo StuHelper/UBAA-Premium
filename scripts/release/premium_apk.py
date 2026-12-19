@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建通用 APK。在独立签名环境中核验 Premium 身份，只输出 APK 和摘要。"""
+"""构建 arm64-v8a APK。在独立签名环境中核验 Premium 身份，只输出 APK 和摘要。"""
 import argparse
 import hashlib
 import os
@@ -15,6 +15,7 @@ APP = ROOT / 'apps/ubaa_flutter'
 UNSIGNED = APP / 'build/app/outputs/flutter-apk/app-release.apk'
 SIGNING = ROOT / '.sign/android/premium'
 OUTPUT = ROOT / 'dist/premium'
+ABI = 'arm64-v8a'
 # 仅记录公开证书指纹。换成原版、调试或新生成的证书都会导致已安装用户无法升级。
 PREMIUM_CERT_SHA256 = '7fba6f520545ec647206c621c53fa7b6d12371845dd2e00b0581dfcc3bddf29c'
 
@@ -37,13 +38,15 @@ def release_info(config, revision):
     return {
         'version': version, 'build': str(build),
         'tag': f'v{version}{suffix}',
-        'filename': f'UBAA-Premium-{version}{suffix}.apk',
+        'filename': f'UBAA-Premium-{version}{suffix}-{ABI}.apk',
     }
 
 
 def verify_identity(badging, info):
     package = next((line for line in badging.splitlines() if line.startswith('package: ')), '')
     fields = dict(re.findall(r"(\w+)='([^']*)'", package))
+    if f"native-code: '{ABI}'" not in badging.splitlines():
+        raise ValueError(f'Premium APK 必须只包含 {ABI}')
     if (fields.get('name') != 'cn.edu.ubaa.premium' or fields.get('versionName') != info['version']
             or fields.get('versionCode') != info['build']
             or "application-label:'UBAA Premium'" not in badging.splitlines()
@@ -52,6 +55,9 @@ def verify_identity(badging, info):
 
 
 def verify_certificate(report, expected):
+    schemes = re.findall(r'^Verified using (v[\d.]+) scheme .*: true$', report, re.MULTILINE)
+    if schemes != ['v2']:
+        raise ValueError('Premium APK 必须按普通版使用的 APK Signature Scheme v2 验签通过')
     digests = re.findall(r'certificate SHA-256 digest: ([0-9a-fA-F]{64})$', report, re.MULTILINE)
     if ('Number of signers: 1' not in report.splitlines()
             or {digest.lower() for digest in digests} != {expected}):
@@ -62,29 +68,40 @@ def build(info):
     subprocess.run(['just', 'flutter', 'pub', 'get', '--enforce-lockfile'], cwd=APP, check=True)
     # 留空整组签名参数，防止本地 .env 里的普通版密钥进入编译。发布构建必须重新生成
     # 插件注册表，否则上一步 pub get 留下的 integration_test 会进入发布版 Java 代码。
-    environment = dict(os.environ, ANDROID_STORE_FILE='', ANDROID_STORE_PASSWORD='',
+    # Gradle 同时过滤依赖中预编译的其他 ABI，单设 Flutter target 无法排除这些库。
+    environment = dict(os.environ, ANDROID_ABI=ABI, ANDROID_STORE_FILE='', ANDROID_STORE_PASSWORD='',
                        ANDROID_KEY_ALIAS='', ANDROID_KEY_PASSWORD='')
     subprocess.run([
         'just', 'flutter', 'build', 'apk', '--release',
-        '--target-platform=android-arm,android-arm64,android-x64',
+        '--target-platform=android-arm64',
         '--build-name=' + info['version'], '--build-number=' + info['build'],
     ], cwd=APP, env=environment, check=True)
     if not UNSIGNED.is_file():
-        raise FileNotFoundError('未找到 Flutter 构建的通用 APK')
+        raise FileNotFoundError('未找到 Flutter 构建的 arm64-v8a APK')
 
 
 def verify_apk(apk, info, tools):
-    subprocess.run(['bash', 'scripts/release/verify-flutter-artifact.sh', 'android-apk', apk],
+    subprocess.run(['bash', 'scripts/release/verify-flutter-artifact.sh', 'android-apk', apk, ABI],
                    cwd=ROOT, check=True)
     with zipfile.ZipFile(apk) as archive:
-        for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
-            for library in ('libapp.so', 'libflutter.so', 'libubaa_flutter_bridge.so'):
-                archive.getinfo(f'lib/{abi}/{library}')
+        for library in ('libapp.so', 'libflutter.so', 'libubaa_flutter_bridge.so'):
+            archive.getinfo(f'lib/{ABI}/{library}')
     badging = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', apk], text=True)
     verify_identity(badging, info)
     subprocess.run([tools / 'zipalign', '-c', '-P', '16', '4', apk], check=True)
     report = subprocess.check_output([tools / 'apksigner', 'verify', '--verbose', '--print-certs', apk], text=True)
     verify_certificate(report, PREMIUM_CERT_SHA256)
+
+
+def sign_aligned(tools, aligned, signed):
+    # 与最低 API 24 的普通版采用同一签名方案，显式选择 v2，避免构建工具升级改变默认组合。
+    subprocess.run([
+        tools / 'apksigner', 'sign', '--ks', SIGNING / 'release.p12', '--ks-type', 'PKCS12',
+        '--ks-key-alias', 'ubaa-premium', '--ks-pass', 'file:' + str(SIGNING / 'password'),
+        '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'true',
+        '--v3-signing-enabled', 'false', '--v4-signing-enabled', 'false',
+        '--out', signed, aligned,
+    ], check=True)
 
 
 def sign(info):
@@ -94,11 +111,7 @@ def sign(info):
         aligned = Path(folder) / 'aligned.apk'
         signed = Path(folder) / info['filename']
         subprocess.run([tools / 'zipalign', '-P', '16', '4', UNSIGNED, aligned], check=True)
-        subprocess.run([
-            tools / 'apksigner', 'sign', '--ks', SIGNING / 'release.p12', '--ks-type', 'PKCS12',
-            '--ks-key-alias', 'ubaa-premium', '--ks-pass', 'file:' + str(SIGNING / 'password'),
-            '--v4-signing-enabled', 'false', '--out', signed, aligned,
-        ], check=True)
+        sign_aligned(tools, aligned, signed)
         verify_apk(signed, info, tools)
         with signed.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()

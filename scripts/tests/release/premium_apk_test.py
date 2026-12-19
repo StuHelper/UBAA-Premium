@@ -1,7 +1,9 @@
 """Premium 的发包入口不能复用原版身份，也不能把上游同步变成一次发布。"""
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -35,11 +37,12 @@ class PremiumReleaseTest(unittest.TestCase):
         workflow = yaml.load((ROOT / '.github/workflows/premium-apk.yml').read_text(), Loader=yaml.BaseLoader)
         self.assertEqual(list(workflow['on']), ['workflow_dispatch'])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
-        self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'publish'})
+        self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'install', 'publish'})
+        install = workflow['jobs']['install']
         build, sign, publish = (workflow['jobs'][name] for name in ('build', 'sign', 'publish'))
         self.assertEqual(build['if'], "github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'")
         self.assertNotIn('secrets.', str(build))
-        for previous, job, source in [('build', build, sign), ('sign', sign, publish)]:
+        for previous, job, source in [('build', build, sign), ('sign', sign, install), ('sign', sign, publish)]:
             upload = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/upload-artifact@'))
             download = next(step for step in source['steps'] if step.get('uses', '').startswith('actions/download-artifact@'))
             self.assertEqual(job['outputs']['artifact'], '${{ steps.' + upload['id'] + '.outputs.artifact-id }}')
@@ -48,11 +51,18 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertEqual(sign['environment'], 'premium-android')
         self.assertEqual(set(re.findall(r'secrets\.(\w+)', str(workflow))),
                          {'PREMIUM_ANDROID_KEYSTORE_BASE64', 'PREMIUM_ANDROID_STORE_PASSWORD'})
-        self.assertEqual(publish['needs'], 'sign')
+        self.assertEqual(install['needs'], 'sign')
+        self.assertNotIn('environment', install)
+        self.assertNotIn('secrets.', str(install))
+        self.assertIn('premium-install.sh', str(install))
+        self.assertEqual(set(publish['needs']), {'sign', 'install'})
         self.assertEqual(publish['if'], 'inputs.publish')
         self.assertEqual(publish['permissions'], {'contents': 'write'})
         self.assertNotIn('secrets.', str(publish))
         self.assertIn('gh release create', str(publish))
+        self.assertIn('--latest', str(publish))
+        self.assertIn('arm64-v8a', str(publish))
+        self.assertNotIn('通用安装包', str(publish))
         self.assertNotRegex(str(workflow), r'release-production|scripts/(server|release/stores)/|appgallery|app-store')
 
     def test_首发完全对齐上游版本和构建号(self):
@@ -60,7 +70,7 @@ class PremiumReleaseTest(unittest.TestCase):
         config = {'version': '2.3.0', 'build_number': 2300}
         self.assertEqual(release_info(config, 0), {
             'tag': 'v2.3.0', 'version': '2.3.0', 'build': '2300',
-            'filename': 'UBAA-Premium-2.3.0.apk',
+            'filename': 'UBAA-Premium-2.3.0-arm64-v8a.apk',
         })
         for revision in (-1, 2_100_000_000):
             with self.assertRaises(ValueError):
@@ -78,7 +88,7 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertEqual(revision, 4)
         info = release_info(config, revision)
         self.assertEqual((info['tag'], info['version'], info['build']), ('v2.3.0-r4', '2.3.0', '2304'))
-        self.assertEqual(info['filename'], 'UBAA-Premium-2.3.0-r4.apk')
+        self.assertEqual(info['filename'], 'UBAA-Premium-2.3.0-r4-arm64-v8a.apk')
 
     def test_发布构建重新生成插件注册表并隔离普通版签名(self):
         from scripts.release import premium_apk
@@ -88,6 +98,8 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertEqual(args[0][:5], ['just', 'flutter', 'build', 'apk', '--release'])
         self.assertNotIn('--no-pub', args[0])
         self.assertIn('--build-number=2300', args[0])
+        self.assertIn('--target-platform=android-arm64', args[0])
+        self.assertEqual(options['env']['ANDROID_ABI'], 'arm64-v8a')
         for name in ('STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'):
             self.assertEqual(options['env']['ANDROID_' + name], '')
 
@@ -95,23 +107,86 @@ class PremiumReleaseTest(unittest.TestCase):
         from scripts.release.premium_apk import verify_identity
         info = {'version': '2.3.0', 'build': '2301'}
         badging = ("package: name='cn.edu.ubaa.premium' versionCode='2301' versionName='2.3.0'\n"
-                   "application-label:'UBAA Premium'\n")
+                   "application-label:'UBAA Premium'\nnative-code: 'arm64-v8a'\n")
         verify_identity(badging, info)
         for invalid in (badging.replace('.premium', ''), badging.replace('2301', '2302'),
                         badging.replace('2.3.0', '2.4.0'), badging.replace(' Premium', ''),
-                        badging + 'application-debuggable\n'):
+                        badging + 'application-debuggable\n',
+                        badging.replace("arm64-v8a", "x86_64"),
+                        badging.replace("arm64-v8a", "arm64-v8a' 'armeabi-v7a")):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 verify_identity(invalid, info)
 
     def test_缺少证书或签署者不符时禁止发布(self):
         from scripts.release.premium_apk import verify_certificate
         certificate = 'a1' * 32
-        report = f'Number of signers: 1\nV2 Signer: certificate SHA-256 digest: {certificate}\n'
+        report = ('Verified using v2 scheme (APK Signature Scheme v2): true\n'
+                  f'Number of signers: 1\nV2 Signer: certificate SHA-256 digest: {certificate}\n')
         verify_certificate(report, certificate)
         for invalid, expected in [('', certificate), (report, ''), (report, 'b2' * 32),
-                                  (report.replace('signers: 1', 'signers: 2'), certificate)]:
+                                  (report.replace('signers: 1', 'signers: 2'), certificate),
+                                  (report.replace('true', 'false'), certificate),
+                                  (report + 'Verified using v3 scheme (APK Signature Scheme v3): true\n', certificate)]:
             with self.assertRaises(ValueError):
                 verify_certificate(invalid, expected)
+
+    def test_沿用增强版密钥按普通版的v2方案签名(self):
+        from scripts.release import premium_apk
+        with patch.object(premium_apk.subprocess, 'run') as run:
+            premium_apk.sign_aligned(Path('tools'), Path('aligned.apk'), Path('signed.apk'))
+        command = run.call_args.args[0]
+        for version, enabled in [(1, 'false'), (2, 'true'), (3, 'false'), (4, 'false')]:
+            self.assertEqual(command[command.index(f'--v{version}-signing-enabled') + 1], enabled)
+        self.assertIn(premium_apk.SIGNING / 'release.p12', command)
+        self.assertEqual(command[command.index('--ks-key-alias') + 1], 'ubaa-premium')
+
+    def test_拒绝在非模拟器环境运行安装校验(self):
+        script = ROOT / 'scripts/release/premium-install.sh'
+        result = subprocess.run(['bash', script, 'test.apk', '2301'], env={'PATH': '/usr/bin:/bin'},
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('GitHub', result.stderr)
+
+    def test_安装检查验证新装和保留数据升级并拦截错误构建号(self):
+        script = ROOT / 'scripts/release/premium-install.sh'
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, body in {
+                'cmdline-tools/latest/bin/sdkmanager': 'exit 0',
+                'cmdline-tools/latest/bin/avdmanager': 'read -r answer',
+                'emulator/emulator': 'exec sleep 30',
+                'platform-tools/adb': '''
+test "$1 $2" = "-s emulator-5554" || exit 1
+shift 2
+echo "$*" >> calls
+case "$*" in
+  "shell getprop sys.boot_completed") echo 1 ;;
+  "shell getprop ro.product.cpu.abilist") echo x86_64,arm64-v8a ;;
+  "shell dumpsys package cn.edu.ubaa.premium")
+    echo "versionCode=2301 minSdk=24 targetSdk=37"
+    echo "primaryCpuAbi=arm64-v8a" ;;
+  "shell pm path cn.edu.ubaa.premium"|"uninstall cn.edu.ubaa.premium"|install*) exit 0 ;;
+  *) exit 1 ;;
+esac''',
+            }.items():
+                binary = root / name
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_text('#!/bin/sh\n' + body + '\n')
+                binary.chmod(0o755)
+            (root / 'current.apk').touch()
+            (root / 'previous.apk').touch()
+            env = {'ANDROID_HOME': folder, 'RUNNER_TEMP': folder, 'PATH': '/usr/bin:/bin',
+                   'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
+            def check(build):
+                return subprocess.run(['bash', script, 'current.apk', build], cwd=root, env=env,
+                                      capture_output=True, text=True, timeout=10)
+            result = check('2301')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            installs = [line for line in (root / 'calls').read_text().splitlines() if line.startswith('install ')]
+            self.assertEqual(installs, ['install --no-streaming current.apk',
+                                        f'install --no-streaming {root}/previous.apk',
+                                        'install --no-streaming -r current.apk'])
+            self.assertNotEqual(check('2302').returncode, 0)
 
 
 if __name__ == '__main__':

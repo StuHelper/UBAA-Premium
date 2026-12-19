@@ -6,7 +6,7 @@
 
 [**下载 Android 增强版**](https://github.com/StuHelper/UBAA-Premium/releases/latest) · [发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml) · [同步和签名说明](docs/runbooks/premium-android.md)
 
-本仓库只在 GitHub 发布黑金图标的 Android 增强版。它可与普通版同时安装，登录和本地数据各自独立。
+本仓库只在 GitHub 发布适用于 `arm64-v8a` 的 Android 增强版。黑金图标的增强版可与普通版同时安装，登录和本地数据各自独立。
 
 </div>
 

@@ -1,6 +1,6 @@
 # UBAA Premium 的 Android 发布
 
-[增强仓库](https://github.com/StuHelper/UBAA-Premium)只发布 Android 通用 APK。应用名为 UBAA Premium，包名为 `cn.edu.ubaa.premium`，黑金图标只显示 UBAA。普通版与增强版可以同时安装，首次使用增强版需要单独登录。
+[增强仓库](https://github.com/StuHelper/UBAA-Premium)只发布 `arm64-v8a` Android APK。应用名为 UBAA Premium，包名为 `cn.edu.ubaa.premium`，黑金图标只显示 UBAA。普通版与增强版可以同时安装，首次使用增强版需要单独登录。
 
 ## 日常只维护 dev
 
@@ -36,14 +36,16 @@ git switch premium-dev
 ## 发布 APK
 
 1. 打开 [UBAA Premium · 发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml)，点击 **Run workflow**，选择 `main`。默认发布，取消勾选时只保留签名构建产物。
-2. 成功后从 [Releases](https://github.com/StuHelper/UBAA-Premium/releases) 下载一个 APK 即可。它同时支持 arm64-v8a、armeabi-v7a 和 x86_64。旁边的 `.sha256` 是校验文件。试构建时从本次运行的 `UBAA-Premium-…` 产物下载，签名产物保留 14 天。
+2. 成功后从 [最新 Release](https://github.com/StuHelper/UBAA-Premium/releases/latest) 下载以 `-arm64-v8a.apk` 结尾的安装包，仅适用于支持 64 位 ARM 应用的系统。旁边的 `.sha256` 是校验文件。试构建时从本次运行的 `UBAA-Premium-…` 产物下载，签名产物保留 14 天。`unsigned-apk-…` 是签名前的中间文件，不能直接安装。
 3. 更新时直接安装新版 Premium APK。工作流不上传商店、普通版下载页或云盘，也不注入普通版的更新服务配置，避免把两个版本的更新混在一起。
 
 首次发布沿用 [version.toml](../../version.toml) 的版本、构建号和标签，例如 `2.3.0`、`2300`、`v2.3.0`。同一版本再次发布时，应用版本保持不变，标签追加 `-r1`、`-r2`，构建号相应递增。同步到新版本后按新版本重新计算。两个仓库的同名标签指向各自的代码，拉取增强仓库时使用 `--no-tags` 避免混淆。
 
 ## 独立签名
 
-[工作流](../../.github/workflows/premium-apk.yml)把编译、签名、发布分成三个作业。只有签名作业使用限于 `main` 的 `premium-android` 环境。环境中保存专用 PKCS#12 文件的 Base64 值 `PREMIUM_ANDROID_KEYSTORE_BASE64` 和密码 `PREMIUM_ANDROID_STORE_PASSWORD`。密钥别名为 `ubaa-premium`。签名后校验[公开证书指纹和安装包内容](../../scripts/release/premium_apk.py)，防止误发原版或无法覆盖升级的安装包。
+[工作流](../../.github/workflows/premium-apk.yml)把编译、签名、安装验证、发布分成四个作业。只有签名作业使用限于 `main` 的 `premium-android` 环境。环境中保存专用 PKCS#12 文件的 Base64 值 `PREMIUM_ANDROID_KEYSTORE_BASE64` 和密码 `PREMIUM_ANDROID_STORE_PASSWORD`。密钥别名为 `ubaa-premium`。使用与普通版一致的 APK Signature Scheme v2，继续使用 Premium 自己的签名证书。签名后校验[公开证书指纹和安装包内容](../../scripts/release/premium_apk.py)，防止误发原版或混入其他架构。
+
+发布前，工作流在[临时 Android 模拟器](../../scripts/release/premium-install.sh)上验证签名包能首次安装。有上一版正式包时，还会从该版本覆盖升级并检查构建号与 ABI。安装验证不启动应用。手机提示证书异常时，先核对下载文件的 SHA-256 与 Release 的校验文件，保留旧版和本地数据，记录系统版本及安装错误码。
 
 本机密钥库和密码文件保存在被 Git 忽略的 `.sign/android/premium/`。请单独加密备份，切勿提交或放入构建产物。删除工作目录或执行 `git clean -fdx` 会丢失本地材料。更换签名密钥会影响现有用户升级。
 
