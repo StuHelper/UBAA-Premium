@@ -33,6 +33,10 @@ final class SessionServices {
     final service? => _Mail(this, service),
     null => null,
   };
+  late final CampusCardService? campusCard = switch (client.campusCard) {
+    final service? => _CampusCard(this, service),
+    null => null,
+  };
   late final repair = switch (client.repair) {
     final service? => _Repair(this, service),
     null => null,
@@ -667,4 +671,76 @@ final class _Mail implements MailService {
     DiagnosticOperation.mailDraft,
     () => service.saveDraft(bindingEpoch: bindingEpoch, request: request),
   );
+}
+
+final class _CampusCard implements CampusCardService {
+  _CampusCard(this.scope, this.service);
+
+  final SessionServices scope;
+  final CampusCardService service;
+  bool _paying = false;
+
+  void _checkCurrent() {
+    if (!scope.current()) {
+      throw const UiError(
+        code: UbaaErrorCode.operationConflict,
+        title: '登录状态已变化',
+        message: '请重新打开校园卡充值',
+      );
+    }
+  }
+
+  Future<T> _read<T>(DiagnosticOperation op, Future<T> Function() load) async {
+    _checkCurrent();
+    final value = await scope.run(op, load);
+    _checkCurrent();
+    return value;
+  }
+
+  @override
+  Future<int> balance() =>
+      _read(DiagnosticOperation.campusCardBalance, service.balance);
+
+  @override
+  Future<List<String>> wallets() =>
+      _read(DiagnosticOperation.campusCardWallets, service.wallets);
+
+  @override
+  Future<CampusCardPayment> recharge(int cents, String wallet) async {
+    _checkCurrent();
+    if (_paying) {
+      throw const UiError(
+        code: UbaaErrorCode.operationConflict,
+        title: '正在充值',
+        message: '请等待上一笔充值完成',
+      );
+    }
+    _paying = true;
+    try {
+      // 旧的快捷设置可能指向已解绑的钱包，不能自动改用其他钱包。
+      final bound = await wallets();
+      _checkCurrent();
+      if (!bound.contains(wallet)) {
+        throw const UiError(
+          code: UbaaErrorCode.businessUnavailable,
+          title: '钱包不可用',
+          message: '选中的数币钱包已不可用，请重新选择',
+        );
+      }
+      final result = await scope.write(
+        DiagnosticOperation.campusCardRecharge,
+        () => service.recharge(cents, wallet),
+      );
+      if (!scope.current()) {
+        throw const UiError(
+          code: UbaaErrorCode.outcomeUnknown,
+          title: '请核对充值结果',
+          message: '账号已变化，请先在原账号的航财通交费记录核对',
+        );
+      }
+      return result;
+    } finally {
+      _paying = false;
+    }
+  }
 }

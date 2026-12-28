@@ -9,6 +9,7 @@ import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
 import 'bridge_adapter.dart';
 import 'features/bhpan_cloud_print.dart';
+import 'features/campus_card.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
 import 'features/mail.dart';
@@ -154,6 +155,9 @@ final class LiveBridgeSessionClient extends LiveBridgeWriteClient
 
   @override
   MailService get mail => _mail;
+
+  @override
+  late final CampusCardService campusCard = LiveCampusCardService(_client);
 
   @override
   RepairService get repair => _repair;

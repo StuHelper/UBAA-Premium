@@ -481,6 +481,14 @@ final class _HostShellAdapter implements UbaaShellHost {
   @override
   final CampusAccountService? campusAccountService;
   @override
+  CampusCardService? get campusCardService => _auth.campusCard;
+  @override
+  Future<CampusCardSettings?> readCampusCardSettings() =>
+      _localData.readCampusCardSettings();
+  @override
+  Future<void> saveCampusCardSettings(CampusCardSettings settings) =>
+      _localData.saveCampusCardSettings(settings);
+  @override
   ValueListenable<CampusAccountOverview>? get campusOverview =>
       _bindings.campusOverview;
   @override

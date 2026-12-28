@@ -8,6 +8,7 @@ import 'package:ubaa_app/platform.dart';
 class HostLocalDataStores {
   const HostLocalDataStores({
     required this.campusPreferenceStore,
+    required this.campusCardStore,
     required this.placeStore,
     required this.recentFeatureStore,
     required this.bykcFilterStore,
@@ -22,6 +23,7 @@ class HostLocalDataStores {
   });
 
   final CampusPreferenceStore campusPreferenceStore;
+  final CampusCardSettingsStore campusCardStore;
   final PlacePreferenceStore placeStore;
   final RecentFeatureStore recentFeatureStore;
   final BykcCourseFilterStore bykcFilterStore;
@@ -44,6 +46,7 @@ class HostLocalDataStores {
     recentFeatureStore,
     placeStore,
     campusPreferenceStore,
+    campusCardStore,
   ];
 
   /// 除 `placeStore`（迁移后需触发恢复）和 `campusPreferenceStore`（`auto` 时需清除别名）
@@ -242,6 +245,23 @@ class HostLocalData {
       });
     }
     return enqueued;
+  }
+
+  Future<CampusCardSettings?> readCampusCardSettings() async {
+    await preferenceMigration;
+    owner.checkCurrent();
+    final value = await _stores.campusCardStore.read(owner.accountKey);
+    owner.checkCurrent();
+    return value;
+  }
+
+  Future<void> saveCampusCardSettings(CampusCardSettings settings) async {
+    await preferenceMigration;
+    owner.checkCurrent();
+    await owner.trackWrite(
+      _stores.campusCardStore.write(owner.accountKey, settings),
+    );
+    owner.checkCurrent();
   }
 
   Future<List<FeatureId>> readRecentFeatures() async {

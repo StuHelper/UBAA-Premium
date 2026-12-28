@@ -223,6 +223,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   MailService? get mail => fakeMailService;
   @override
+  CampusCardService? get campusCard => null;
+  @override
   RepairService? get repair => null;
   @override
   BhpanService? get bhpan => null;

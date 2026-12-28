@@ -102,6 +102,7 @@ mixin AppSessionReads {
   SpocFilesService? get spocFiles => services.files;
   IhomeService? get ihome => services.ihome;
   MailService? get mail => services.mail;
+  CampusCardService? get campusCard => services.campusCard;
   RepairService? get repair => services.repair;
   BhpanService? get bhpan => services.bhpan;
   CloudPrintService? get cloudPrint => services.cloudPrint;

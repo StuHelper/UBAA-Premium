@@ -7,6 +7,7 @@ final class HostStores {
     required this.owner,
     required this.place,
     required this.campus,
+    required this.campusCard,
     required this.reminder,
     required this.systemCalendar,
     required this.bykcFilter,
@@ -43,6 +44,7 @@ final class HostStores {
         allowedKeys: UiPlaceKeys.all,
         values: placeValues,
       ),
+      campusCard: CampusCardSettingsStore(scope: scope, values: placeValues),
       campus: PreferencesCampusPreferenceStore(
         scope: scope,
         values: placeValues,
@@ -71,6 +73,7 @@ final class HostStores {
   final AccountPreferences<String> owner;
   final PlacePreferenceStore place;
   final CampusPreferenceStore campus;
+  final CampusCardSettingsStore campusCard;
   final YgdkReminderStore reminder;
   final SystemCalendarSyncStore systemCalendar;
   final BykcCourseFilterStore bykcFilter;

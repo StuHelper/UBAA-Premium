@@ -260,6 +260,8 @@ abstract interface class BridgeSessionClient {
 
   MailService? get mail;
 
+  CampusCardService? get campusCard;
+
   RepairService? get repair;
 
   BhpanService? get bhpan;

@@ -20,6 +20,7 @@ export 'src/platform/ui_error.dart';
 export 'src/platform/reminders.dart';
 export 'src/platform/grade_scores.dart';
 export 'src/platform/bykc_filters.dart';
+export 'src/platform/campus_card_settings.dart';
 export 'src/platform/campus_preference.dart';
 export 'src/platform/infrastructure/cgyy_defaults.dart';
 export 'src/platform/infrastructure/recent_features.dart';

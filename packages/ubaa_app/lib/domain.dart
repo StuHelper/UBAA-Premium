@@ -12,6 +12,7 @@ export 'src/domain/assistant.dart';
 export 'src/domain/assistant_business.dart';
 export 'src/domain/feature/schedule/widget_snapshot.dart';
 
+export 'src/domain/feature/campus_card.dart';
 export 'src/domain/feature/ihome.dart';
 export 'src/domain/feature/mail.dart';
 export 'src/domain/feature/repair.dart';

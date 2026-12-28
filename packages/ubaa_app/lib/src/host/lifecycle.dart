@@ -204,6 +204,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
           widget.systemCalendarGateway ??
           (_usesSyntheticBackend ? null : platformSystemCalendarGateway()),
       campusPreferenceStore: _stores.campus,
+      campusCardStore: _stores.campusCard,
       placeStore: _stores.place,
       recentFeatureStore: _stores.recentFeature,
       bykcFilterStore: _stores.bykcFilter,

@@ -19,6 +19,11 @@ const _settings = YgdkReminderSettings(
   termDoneKey: 'synthetic-term',
 );
 
+CampusCardSettingsStore _cardStore() => CampusCardSettingsStore(
+  scope: 'synthetic',
+  values: MemoryPreferenceValues(),
+);
+
 void main() {
   test('启动时普通退出保留偏好，外部清除后只移除原数据集的偏好和小组件', () async {
     final materials = syntheticMaterials(_Materials());
@@ -41,6 +46,7 @@ void main() {
       receipt: receipt,
       gateway: _Widgets(() => revoked++),
       campusPreferenceStore: MemoryCampusPreferenceStore(),
+      campusCardStore: _cardStore(),
       placeStore: memoryPlacePreferenceStore(allowedKeys: {}),
       recentFeatureStore: recent,
       bykcFilterStore: MemoryBykcCourseFilterStore(),
@@ -368,7 +374,7 @@ void main() {
     });
   }
 
-  test('核心退出失败仍清理八个偏好库并撤销小组件', () async {
+  test('核心退出失败仍清理账号偏好并撤销小组件', () async {
     const account = LocalAccount(id: 'fixture-id', username: 'fixture-user');
     final accounts = MemoryLocalAccountStore(initialAccount: account);
     final client = _FailingLogoutClient();
@@ -391,6 +397,15 @@ void main() {
     final recents = MemoryRecentFeatureStore();
     final defaults = MemoryCgyyReservationDefaultsStore();
     const username = 'fixture-user';
+    final card = _cardStore();
+    await card.write(
+      username,
+      const CampusCardSettings(
+        wallet: 'icbc',
+        thresholdCents: 800,
+        rechargeCents: 1000,
+      ),
+    );
     await bykc.write(username, const BykcCourseFilters.defaults());
     await campus.write(username, CampusPreference.hangzhou);
     await places.write(username, {'fixture-key': 'fixture-place'});
@@ -409,6 +424,7 @@ void main() {
       session: session,
       stores: HostLocalDataStores(
         campusPreferenceStore: campus,
+        campusCardStore: card,
         placeStore: places,
         recentFeatureStore: recents,
         bykcFilterStore: bykc,
@@ -436,6 +452,7 @@ void main() {
     );
     expect(await recents.read(username), isEmpty);
     expect(await defaults.read(username), isNull);
+    expect(await card.read(username), isNull);
     expect(await campus.read(username), CampusPreference.auto);
     expect(await bykc.read(username), isNull);
     expect(await places.read(username), isEmpty);
@@ -504,8 +521,16 @@ void main() {
 
     var restorePlacesCalls = 0;
     var preferencesChangedCalls = 0;
+    final card = _cardStore();
+    const cardSettings = CampusCardSettings(
+      wallet: 'icbc',
+      thresholdCents: 800,
+      rechargeCents: 1000,
+    );
+    await card.write(alias, cardSettings);
     final stores = HostLocalDataStores(
       campusPreferenceStore: campus,
+      campusCardStore: card,
       placeStore: places,
       recentFeatureStore: recents,
       bykcFilterStore: bykc,
@@ -549,6 +574,11 @@ void main() {
     );
     expect((await defaults.read(canonical))?.theme, '合成主题');
     expect(await defaults.read(alias), isNull);
+    expect(
+      (await local.readCampusCardSettings())?.encode(),
+      cardSettings.encode(),
+    );
+    expect(await card.read(alias), isNull);
 
     // 用户显式选择 auto 后，后续别名应被清除而不是覆盖为旧校区。
     await local.campusPreferenceChanged(CampusPreference.auto);
@@ -558,7 +588,7 @@ void main() {
     expect(await campus.read(canonical), CampusPreference.auto);
     expect(await campus.read('legacy-auto'), CampusPreference.auto);
 
-    // clearSwitchedAccount 通过同一声明源清理全部八个账号级存储。
+    // clearSwitchedAccount 通过同一声明源清理全部账号级存储。
     await stores.clearSwitchedAccount(
       LocalAccount(id: canonical, username: alias),
     );
@@ -572,6 +602,7 @@ void main() {
       const SystemCalendarSyncSettings(),
     );
     expect(await defaults.read(canonical), isNull);
+    expect(await card.read(canonical), isNull);
     expect(await campus.read(canonical), CampusPreference.auto);
   });
 
