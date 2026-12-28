@@ -2,18 +2,14 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 28,
+  version: 29,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '本政策说明 UBAA 如何处理学校账号、会话、业务数据、模型服务请求、更新与公告请求和产品改进统计。',
-    ),
-    PrivacyPolicyBlock(
-      kind: PrivacyPolicyBlockKind.paragraph,
-      level: 0,
-      text: '生效日期：2026 年 12 月 27 日。',
+      text:
+          '本政策说明 UBAA Premium（下称 UBAA）如何处理学校账号、会话、业务数据、模型服务请求、更新与公告请求和产品改进统计。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -23,7 +19,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
-      text: '应用名称：UBAA。开发者：BUAASubnet。',
+      text:
+          'UBAA Premium 是 UBAA 的 Android 增强版。两个版本均由 BUAASubnet 团队开发，登录状态和本机数据相互独立。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -56,6 +53,30 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
+      level: 3,
+      text: '校园卡充值',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '首页低余额提醒使用学校门户提供的校园卡余额，不会自动充值。使用充值功能时，设备通过学校统一认证直连航财通，不经过 WebVPN 或 UBAA 服务器。设备向航财通提供学工号以查询本人余额，并按需读取已绑定的数字人民币钱包列表。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '您在充值页确认充值或点击首页快捷充值按钮时，应用会请求航财通从所选钱包扣款。 设备向航财通提交本人的姓名、学工号、充值项目和金额以创建订单，随后发送所选钱包的银行代码、支付方式和交易号以发起支付，并用订单号核对结果。',
+      bold: <(int, int)>[(0, 38)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '充值功能未新增支付统计，产品改进统计不上传钱包代码、充值金额、订单号或交易号。校园助手没有新增权限，不能查询已绑定的钱包或代您充值。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.heading,
       level: 2,
       text: '设备上的保存',
     ),
@@ -73,6 +94,12 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text: '业务数据可能保存在加密缓存中，用于再次打开或离线查看。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text:
+          '校园卡充值功能只在本机按账号保存所选钱包的银行代码、低余额提醒阈值、快捷充值金额和待核对标记。标记用于提醒您先核对航财通交费记录，避免重复付款。应用不保存航财通的订单号、交易号或支付凭据。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -483,7 +510,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '新增校园邮箱说明：直连北航官方邮箱服务器，客户端专用密码仅存本机安全存储并随退号或切号清除，加密缓存不落盘单封正文。',
-    '补充校园助手访问校园邮箱说明：仅在主动绑定并触发查询或撰稿时按需向自配模型服务发送相关邮件摘要、正文或附件。',
+    '说明 UBAA Premium 办理校园卡充值时向航财通发送的身份和支付信息，以及本机按账号保存的设置和待核对标记。',
+    '校园卡充值未新增支付统计或校园助手权限。',
   ],
 );
