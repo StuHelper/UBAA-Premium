@@ -310,7 +310,7 @@ async fn 宿舍电表诊断保留完整目录与公开电表地址() {
 
 #[tokio::test]
 async fn 杭州校园卡回调及查询不导出易通凭据和卡户编号() {
-    let callback = "http://221.12.169.12:18080/easytong_webapp/static/getAuthInfo.html?etToken=fixture-private-et&jumpMod=homeIndex&AccNum=fixture-private-encoded";
+    let callback = "http://221.12.169.12:18080/easytong_webapp/static/getAuthInfo.html?etToken=fixture-private-et&jumpMod=homeIndex&IDNo=fixture-private-id&AccNum=fixture-private-encoded";
     let text = record_exchanges(
         ConnectionMode::Direct,
         vec![
@@ -324,7 +324,12 @@ async fn 杭州校园卡回调及查询不导出易通凭据和卡户编号() {
                     "http://221.12.169.12:18080/easytong_app/GetAccInfo",
                     b"AccNum=53521".to_vec(),
                 ),
-                &json!({"code":1,"accNum":53521}),
+                &json!({"code":1,"accNum":53521,"epid":53723}),
+            ),
+            json_exchange(
+                HttpRequest::post(
+                    "http://221.12.169.12:18080/easytong_app/GetWalletMoney", Vec::new()),
+                &json!({"code":1,"list":[{"cardAccNum":"fixture-private-card","ewalletMoney":"13.37","walletMoney":13.37,"eWalletId":1}]}),
             ),
         ],
     )
@@ -340,10 +345,13 @@ async fn 杭州校园卡回调及查询不导出易通凭据和卡户编号() {
         assert!(
             url.as_str()
                 .unwrap()
-                .contains("etToken=[已隐藏]&jumpMod=homeIndex&AccNum=[已隐藏]")
+                .contains("etToken=[已隐藏]&jumpMod=homeIndex&IDNo=[已隐藏]&AccNum=[已隐藏]")
         );
     }
     assert_eq!(response_json(&rows[2])["accNum"], "[已隐藏]");
+    assert_eq!(response_json(&rows[2])["epid"], "[已隐藏]");
+    assert!(!text.contains("13.37"));
+    assert_eq!(response_json(&rows[3])["list"][0]["eWalletId"], 1);
 }
 
 #[tokio::test]

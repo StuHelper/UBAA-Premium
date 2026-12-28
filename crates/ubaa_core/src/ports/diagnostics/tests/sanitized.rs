@@ -568,9 +568,62 @@ async fn campus_card_hides_private_account_wallet_and_order_details() {
             "https://mall.cc-pay.cn/api/check_pay_result/by_sys?billId=private-bill",
             &json!({"data":{"id":"private-bill","transactionId":"private-tx","money":"private-money","status":"2"}}),
         ),
+        json_exchange(
+            "https://cashier.cc-pay.cn/api/pay_ways",
+            &json!({"type":200,"data":{"ecCode":["private-code"],"normal":[{"id":"private-channel","name":"ecpay_token"}]}}),
+        ),
+        json_exchange(
+            "https://mall.cc-pay.cn/api/payment",
+            &json!({"type":406,"msg":"check https://cashier.cc-pay.cn/cashier?id=private-order","message":"billId=private-bill"}),
+        ),
     ];
     let export = record_exchanges(ConnectionMode::Direct, exchanges).await;
     assert!(!export.contains("private-"));
     let report: Value = serde_json::from_str(&export).unwrap();
     assert_eq!(body(&report["records"][5])["data"]["status"], "2");
+    assert_eq!(
+        body(&report["records"][6])["data"]["normal"][0]["name"],
+        "ecpay_token"
+    );
+    assert_eq!(body(&report["records"][7])["type"], 406);
+}
+
+#[tokio::test]
+async fn campus_card_broken_responses_do_not_export_payment_material() {
+    let cases = [
+        (
+            "https://pass.cc-pay.cn/api/campus_card/balance",
+            r#"{"data":{"balance":"private-balance""#,
+        ),
+        (
+            "https://pass.cc-pay.cn/api/bound_ec_tokens",
+            r#"{"data":[{"id":"private-wallet"}"#,
+        ),
+        (
+            "https://mall.cc-pay.cn/api/payment",
+            r#"<a href="https://cashier.cc-pay.cn/cashier?id=private-payment">link</a>"#,
+        ),
+        (
+            "https://cashier.cc-pay.cn/transaction/pay",
+            r#"{"data":{"returnUrl":"https://mall.cc-pay.cn/transaction_result?billId=private-bill""#,
+        ),
+    ];
+    let exchanges = cases
+        .iter()
+        .map(|(url, text)| {
+            (
+                HttpRequest::get(*url),
+                HttpResponse::new(502, *url, text.as_bytes().to_vec()),
+            )
+        })
+        .collect();
+    let export = record_exchanges(ConnectionMode::Direct, exchanges).await;
+    assert!(!export.contains("private-"));
+    let report: Value = serde_json::from_str(&export).unwrap();
+    for (record, (url, text)) in report["records"].as_array().unwrap().iter().zip(cases) {
+        assert_eq!(record["url"], url);
+        assert_eq!(record["response"]["status"], 502);
+        assert_eq!(record["response"]["body_bytes"], text.len());
+        assert_eq!(record["response"]["body"], "[已隐藏]");
+    }
 }

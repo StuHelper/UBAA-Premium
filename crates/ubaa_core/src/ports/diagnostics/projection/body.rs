@@ -6,7 +6,12 @@ use std::sync::LazyLock;
 const LIMIT: usize = 64 * 1024;
 const TRUNCATED: &str = "...[已截断]";
 
-pub(super) fn project(response: &HttpResponse, path: &str, pii: &[String]) -> String {
+pub(super) fn project(
+    response: &HttpResponse,
+    target: Option<&url::Url>,
+    pii: &[String],
+) -> String {
+    let path = target.map_or("", url::Url::path);
     let bytes = &response.body;
     let kind = response
         .header_first("Content-Type")
@@ -34,9 +39,16 @@ pub(super) fn project(response: &HttpResponse, path: &str, pii: &[String]) -> St
     {
         return HIDDEN.into();
     }
-    let mut projected = if let Ok(mut value) = serde_json::from_str(text) {
-        sanitize_json(&mut value, path, pii);
+    let payment = target.is_some_and(super::targets::is_campus_card);
+    let mut projected = if let Ok(mut value) = serde_json::from_str::<Value>(text) {
+        if payment && !value.is_object() {
+            return HIDDEN.into();
+        }
+        sanitize_json(&mut value, path, pii, payment);
         value.to_string()
+    } else if payment && !text.is_empty() {
+        // 破损的支付响应和 HTML 跳转不能可靠地按字段遮蔽，保留 HTTP 元数据。
+        HIDDEN.into()
     } else {
         sanitize_markup(text, path, pii)
     };
@@ -54,7 +66,12 @@ fn cgyy_order_path(path: &str) -> bool {
         || path.starts_with("/api/reservation/order/")
 }
 
-pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[String]) {
+pub(in super::super) fn sanitize_json(
+    value: &mut Value,
+    path: &str,
+    pii: &[String],
+    payment: bool,
+) {
     match value {
         Value::Object(fields) => {
             for (key, field) in fields {
@@ -63,6 +80,9 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                     && (path.eq_ignore_ascii_case("/PubBuaa/QueryIdData")
                         || path.eq_ignore_ascii_case("/BuaaPay/Meter"));
                 if (!preserve_meter_address && redact::sensitive(&key))
+                    || (payment
+                        && (redact::payment_key(&key)
+                            || (path == "/api/bound_ec_tokens" && key == "data")))
                     || (cgyy_order_path(path)
                         && matches!(
                             key.as_str(),
@@ -81,25 +101,11 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                                 | "/appou/person/search/queryPersonDetailInfoByPersonsn",
                             "name",
                         ) | ("/app/user/login.action" | "/sscv/getUserProfile", "id")
-                            | (
-                                "/venue-zhjs-server/api/orders/lock/code" | "/api/bound_ec_tokens",
-                                "data"
-                            )
+                            | ("/venue-zhjs-server/api/orders/lock/code", "data")
                             | ("/api/efast/v1/file/batchdownload", "url")
-                            | ("/api/campus_card/balance", "balance" | "unclaimedamount")
-                            | ("/api/pay_ways", "eccode" | "id")
-                            | ("/api/payment", "cashierurl")
                             | (
-                                "/transaction"
-                                    | "/transaction/pay"
-                                    | "/api/check_pay_result/by_sys",
-                                "id" | "billid"
-                                    | "transactionid"
-                                    | "targetorderid"
-                                    | "returnurl"
-                                    | "money"
-                                    | "eccode"
-                                    | "paywayid"
+                                "/easytong_app/GetAccInfo" | "/easytong_app/GetWalletMoney",
+                                "epid" | "ewalletmoney" | "walletmoney"
                             )
                             | (
                                 "/app/course/get_sign_secret.action"
@@ -112,13 +118,13 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                         *field = Value::String(HIDDEN.into());
                     }
                 } else {
-                    sanitize_json(field, path, pii);
+                    sanitize_json(field, path, pii, payment);
                 }
             }
         }
         Value::Array(items) => {
             for item in items {
-                sanitize_json(item, path, pii);
+                sanitize_json(item, path, pii, payment);
             }
         }
         Value::String(text) => {
@@ -127,8 +133,10 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
             } else if text.trim_start().starts_with(['{', '['])
                 && let Ok(mut nested) = serde_json::from_str(text)
             {
-                sanitize_json(&mut nested, path, pii);
+                sanitize_json(&mut nested, path, pii, payment);
                 *text = nested.to_string();
+            } else if payment && redact::has_payment_reference(text) {
+                *text = HIDDEN.into();
             } else {
                 *text = sanitize_markup(text, path, pii);
             }

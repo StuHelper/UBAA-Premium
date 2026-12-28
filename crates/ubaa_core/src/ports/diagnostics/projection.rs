@@ -39,7 +39,7 @@ pub(super) fn response(
     let body = if capture == "omitted_too_large" {
         String::new()
     } else {
-        body::project(raw, target.as_ref().map_or("", url::Url::path), pii)
+        body::project(raw, target.as_ref(), pii)
     };
     json!({
         "status": raw.status, "url": url(&raw.final_url, address, pii),

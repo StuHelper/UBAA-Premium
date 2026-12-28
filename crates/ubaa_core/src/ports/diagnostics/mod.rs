@@ -256,7 +256,7 @@ impl DeferredRecord {
             DeferredOutcome::TransportError { code, diagnostic } => {
                 out["transport_error"] = json!({"code": code, "diagnostic": diagnostic});
                 if matches!(mode, CaptureMode::Sanitized) {
-                    projection::sanitize_json(&mut out["transport_error"], "", pii);
+                    projection::sanitize_json(&mut out["transport_error"], "", pii, false);
                 }
             }
         }

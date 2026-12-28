@@ -43,6 +43,12 @@ pub(in super::super) fn url(raw: &str, address: AddressProjection, pii: &[String
     }
 }
 
+pub(super) fn is_campus_card(target: &Url) -> bool {
+    target
+        .host_str()
+        .is_some_and(crate::routing::domains::is_campus_card_host)
+}
+
 fn direct_url(target: &Url, pii: &[String]) -> String {
     let Some(host) = target.host_str() else {
         return HIDDEN.into();
@@ -59,10 +65,7 @@ fn direct_url(target: &Url, pii: &[String]) -> String {
             target.path(),
             "/app/course/get_stu_course_sched.action" | "/app/course/stu_scan_sign.action"
         );
-    let campus_card = matches!(
-        host,
-        "pass.cc-pay.cn" | "mall.cc-pay.cn" | "cashier.cc-pay.cn"
-    );
+    let campus_card = is_campus_card(target);
     for (index, (key, value)) in target.query_pairs().enumerate() {
         result.push(if index == 0 { '?' } else { '&' });
         result.extend(url::form_urlencoded::byte_serialize(
@@ -71,11 +74,7 @@ fn direct_url(target: &Url, pii: &[String]) -> String {
         result.push('=');
         if redact::query_key(&key, host == "repair.buaa.edu.cn")
             || (signin && matches!(key.as_ref(), "id" | "taskid"))
-            || (campus_card
-                && matches!(
-                    redact::normalized(&key).as_str(),
-                    "id" | "billid" | "paywayid" | "eccode"
-                ))
+            || (campus_card && redact::payment_key(&redact::normalized(&key)))
             || redact::text(&value, pii) != value
         {
             result.push_str(HIDDEN);

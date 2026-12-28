@@ -95,6 +95,8 @@ fn personal_key(key: &str) -> bool {
             | "nickname"
             | "account"
             | "accnum"
+            | "cardaccnum"
+            | "idno"
             | "user"
             | "uid"
             | "userid"
@@ -154,6 +156,29 @@ fn personal_key(key: &str) -> bool {
             | "macaddress"
             | "examseatno"
     )
+}
+
+pub(super) fn payment_key(key: &str) -> bool {
+    matches!(
+        key,
+        "id" | "billid"
+            | "transactionid"
+            | "targetorderid"
+            | "paywayid"
+            | "eccode"
+            | "cashierurl"
+            | "returnurl"
+            | "money"
+            | "balance"
+            | "unclaimedamount"
+    )
+}
+
+// 部分异常消息包含回跳链接或字段赋值，无法保证能按独立 URL 正确拆分。
+pub(super) fn has_payment_reference(text: &str) -> bool {
+    ASSIGNMENT
+        .captures_iter(text)
+        .any(|parts| payment_key(&normalized(&parts[1])))
 }
 
 pub(super) fn query_key(key: &str, repair: bool) -> bool {
