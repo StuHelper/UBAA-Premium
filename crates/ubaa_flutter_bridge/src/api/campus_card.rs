@@ -1,12 +1,8 @@
 //! 航财通仅支持直连。只公开本人余额、银行代码和已核对的付款状态。
 use super::{
     client::{BridgeClient, BridgeError},
-    mirrors::{CampusCardPayment, ConnectionMode},
+    mirrors::CampusCardPayment,
 };
-
-fn direct_error(error: ubaa_core::facade::UbaaError) -> BridgeError {
-    BridgeError::from_core(error, Some(ConnectionMode::Direct))
-}
 
 impl BridgeClient {
     /// 读取本人校园卡余额，单位为分。
@@ -17,7 +13,8 @@ impl BridgeClient {
         self.current_client()?
             .campus_card_balance()
             .await
-            .map_err(direct_error)
+            .map(|r| r.data)
+            .map_err(BridgeError::from_routed)
     }
 
     /// 读取本人已绑定的钱包银行代码。
@@ -28,7 +25,8 @@ impl BridgeClient {
         self.current_client()?
             .campus_card_wallets()
             .await
-            .map_err(direct_error)
+            .map(|r| r.data)
+            .map_err(BridgeError::from_routed)
     }
 
     /// 提交一次用户确认的充值。金额单位为分。
@@ -43,7 +41,8 @@ impl BridgeClient {
         self.current_client()?
             .campus_card_recharge(cents, &wallet)
             .await
-            .map_err(direct_error)
+            .map(|r| r.data)
+            .map_err(BridgeError::from_routed)
     }
 }
 
@@ -61,7 +60,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, BridgeErrorCode::InvalidInput);
-        assert_eq!(error.resolved_route, Some(ConnectionMode::Direct));
+        assert!(error.resolved_route.is_none());
         client.dispose().await.unwrap();
         assert_eq!(
             client.campus_card_wallets().await.unwrap_err().code,

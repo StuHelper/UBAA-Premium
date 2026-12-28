@@ -9,7 +9,11 @@ use crate::features::campus_card as wire;
 use crate::runtime::ClientRuntime;
 
 use super::command_executor::{WriteCacheEffect, WriteCommandSpec};
-use super::{AccountFence, UbaaClient, routing::read_with_fallback, types::Operation};
+use super::{
+    AccountFence, UbaaClient,
+    routing::{read_with_fallback, routed_error},
+    types::{Operation, RoutedError, RoutedResult},
+};
 
 async fn session(parent: &ClientRuntime) -> Result<ClientRuntime> {
     parent.check_authentication_scope()?;
@@ -31,31 +35,30 @@ impl UbaaClient {
     async fn campus_card_read<T>(
         &self,
         read: impl AsyncFn(&mut ClientRuntime) -> Result<T>,
-    ) -> Result<T> {
+    ) -> RoutedResult<T> {
         let scope = self.account_fence();
-        let route = self
-            .resolve_operation(Operation::CampusCard)
-            .await
-            .map_err(|e| e.error)?;
+        let route = self.resolve_operation(Operation::CampusCard).await?;
         if route.resolution.mode != ConnectionMode::Direct {
-            return Err(UbaaError::business_unavailable("校园卡充值仅支持直连"));
+            return Err(routed_error(
+                UbaaError::business_unavailable("校园卡充值仅支持直连")
+                    .with_diagnostic("route", "pinned_route_mismatch"),
+                route.resolution,
+            ));
         }
         let (route, result) = read_with_fallback!(self, route, {
             AccountFence::check_delivery(scope.as_ref())?;
             let mut runtime = session(&self.runtime_for(route.mode)).await?;
             read(&mut runtime).await
         });
-        AccountFence::check_delivery(scope.as_ref())?;
+        AccountFence::check_delivery(scope.as_ref()).map_err(|e| routed_error(e, route))?;
         self.finish_routed(route, result)
-            .map(|r| r.data)
-            .map_err(|e| e.error)
     }
 
     /// 读取本人已绑定的有效钱包银行代码。
     ///
     /// # Errors
     /// 账号不可用、请求失败或钱包信息无法核对。
-    pub async fn campus_card_wallets(&self) -> Result<Vec<String>> {
+    pub async fn campus_card_wallets(&self) -> RoutedResult<Vec<String>> {
         self.campus_card_read(wire::bound_wallets).await
     }
 
@@ -63,7 +66,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 账号不可用、请求失败或余额无法核对。
-    pub async fn campus_card_balance(&self) -> Result<u32> {
+    pub async fn campus_card_balance(&self) -> RoutedResult<u32> {
         self.campus_card_read(wire::balance).await
     }
 
@@ -75,16 +78,29 @@ impl UbaaClient {
         &self,
         cents: u32,
         wallet: &str,
-    ) -> Result<CampusCardPayment> {
+    ) -> RoutedResult<CampusCardPayment> {
         if cents == 0 || !wire::valid_identifier(wallet) {
-            return Err(UbaaError::invalid_input("充值金额或数币钱包无效"));
+            return Err(RoutedError::unresolved(
+                UbaaError::invalid_input("充值金额或数币钱包无效")
+                    .with_diagnostic("preflight", "invalid_payment_input"),
+            ));
         }
         // 重复点击直接拒绝，不能排队执行第二笔。
         let _payment = self
             .auth_tree
             .subsystem_gate(SubsystemKind::CampusCard)
             .try_lock()
-            .ok_or_else(|| wire::unavailable("正在处理上一笔校园卡充值"))?;
+            .ok_or_else(|| {
+                RoutedError::unresolved(
+                    UbaaError::new(
+                        ErrorCode::BusinessUnavailable,
+                        crate::error::ErrorKind::Upstream,
+                        false,
+                        "正在处理上一笔校园卡充值",
+                    )
+                    .with_diagnostic("preflight", "payment_in_progress"),
+                )
+            })?;
         let scope = self.account_fence();
         let owner = self
             .expected_route_owner()
@@ -124,8 +140,6 @@ impl UbaaClient {
             },
         )
         .await
-        .map(|r| r.data)
-        .map_err(|e| e.error)
     }
 }
 
