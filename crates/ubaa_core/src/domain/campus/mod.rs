@@ -1,4 +1,4 @@
-//! 门户资料、账户指标与网费流量的只读投影。
+//! 门户资料、账户指标、校园卡与网费流量。
 
 mod account_scope;
 pub use account_scope::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
@@ -7,6 +7,13 @@ use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::error::UbaaError;
+
+/// 已核对的航财通充值结果。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CampusCardPayment {
+    Paid,
+    Syncing,
+}
 
 /// 门户的身份与学院；Core 使用明确身份选择学业系统。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

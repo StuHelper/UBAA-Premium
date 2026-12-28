@@ -47,6 +47,7 @@
 | 研讨室预约 | [cgyy.md](parity/cgyy.md) | 场馆查询、订单详情身份、收据与写入边界 |
 | 直接写操作与评教 | [write-actions.md](parity/write-actions.md) | 各写入九列、typed 操作资格、评教提交信封及多业务 DTO 原语补充 |
 | 门户、账户指标与财务 | [campus.md](parity/campus.md) | 门户资料、账户指标、网费流量、财务收入 |
+| 校园卡充值 | [campus-card.md](parity/campus-card.md) | 航财通直连、本人余额、数币钱包、建单、扣款与原单核对 |
 | 宿舍与房间电量 | [dormitory.md](parity/dormitory.md) | 公寓 OAuth、宿舍位置、空调和照明电表 |
 | 随手拍 | [repair.md](parity/repair.md) | Direct/WebVPN 只读证据、WebForms 表单、单次提交与回读、解析证据缺口 |
 | iHome | [ihome.md](parity/ihome.md) | 补充旧版来源、逐操作协议、界面调整 |

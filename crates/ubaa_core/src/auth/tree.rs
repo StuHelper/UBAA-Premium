@@ -45,10 +45,11 @@ pub(crate) enum SubsystemKind {
     Dormitory = 15,
     FinancePrivateReimbursements = 16,
     Repair = 17,
+    CampusCard = 18,
 }
 
 impl SubsystemKind {
-    pub(crate) const COUNT: usize = 18;
+    pub(crate) const COUNT: usize = 19;
 }
 
 /// 单个有状态业务子系统的 L2 独立单飞锁与版本号。
@@ -61,6 +62,10 @@ pub(crate) struct SubsystemGate {
 impl SubsystemGate {
     pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.lock.lock().await
+    }
+
+    pub(crate) fn try_lock(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.lock.try_lock().ok()
     }
 
     pub(crate) fn bump_version(&self) -> u64 {

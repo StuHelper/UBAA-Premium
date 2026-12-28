@@ -14,6 +14,7 @@ mod verified_identity;
 pub use verified_identity::VerifiedLoginIdentity;
 mod agenda_sync;
 pub mod bhpan;
+pub mod campus_card;
 pub mod cloud_print;
 pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
 pub use cloud_print::{PrintDocument, PrintRecord, PrintRecords, PrintStation};

@@ -35,6 +35,9 @@ pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     ("hzsso.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
     ("221.12.169.12", DomainRoutePolicy::DirectOnly),
     ("hzsm.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
+    ("pass.cc-pay.cn", DomainRoutePolicy::DirectOnly),
+    ("mall.cc-pay.cn", DomainRoutePolicy::DirectOnly),
+    ("cashier.cc-pay.cn", DomainRoutePolicy::DirectOnly),
     // OffCampusWebvpn
     ("uc.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
     ("judge.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
@@ -99,6 +102,7 @@ pub(crate) const OFF_CAMPUS_WEBVPN_DOMAINS: &[&str] = &OFF_CAMPUS_WEBVPN_DOMAIN_
 pub(crate) enum RouteTarget {
     User,
     CloudPrint,
+    CampusCard,
     Bhpan,
     Authentication,
     #[cfg(any(test, feature = "test-support"))]
@@ -238,6 +242,7 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
     match target {
         RouteTarget::User => &["uc.buaa.edu.cn"],
         RouteTarget::CloudPrint => &[crate::features::cloud_print::HOST],
+        RouteTarget::CampusCard => &["pass.cc-pay.cn", "mall.cc-pay.cn", "cashier.cc-pay.cn"],
         RouteTarget::Bhpan => &["bhpan.buaa.edu.cn"],
         RouteTarget::HangzhouCgyy => &["hzsso.buaa.edu.cn", "hzsm.buaa.edu.cn"],
         #[cfg(any(test, feature = "test-support"))]
@@ -317,6 +322,7 @@ mod tests {
         let mut targets = vec![
             RouteTarget::User,
             RouteTarget::CloudPrint,
+            RouteTarget::CampusCard,
             RouteTarget::Bhpan,
             RouteTarget::Authentication,
             RouteTarget::ConnectionRecovery,
@@ -362,6 +368,7 @@ mod tests {
         match target {
             RouteTarget::User
             | RouteTarget::CloudPrint
+            | RouteTarget::CampusCard
             | RouteTarget::Bhpan
             | RouteTarget::Authentication
             | RouteTarget::ConnectionRecovery
@@ -419,6 +426,7 @@ mod tests {
         assert!(off_campus_prefers_webvpn(RouteTarget::ConnectionRecovery));
         assert!(!is_direct_only_target(RouteTarget::ConnectionRecovery));
         assert!(is_direct_only_target(RouteTarget::Bhpan));
+        assert!(is_direct_only_target(RouteTarget::CampusCard));
         assert!(is_direct_only_target(RouteTarget::HangzhouCgyy));
         assert!(is_direct_only_target(RouteTarget::Feature(
             ReadonlyFeature::Library

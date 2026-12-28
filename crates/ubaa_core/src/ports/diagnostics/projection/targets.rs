@@ -59,6 +59,10 @@ fn direct_url(target: &Url, pii: &[String]) -> String {
             target.path(),
             "/app/course/get_stu_course_sched.action" | "/app/course/stu_scan_sign.action"
         );
+    let campus_card = matches!(
+        host,
+        "pass.cc-pay.cn" | "mall.cc-pay.cn" | "cashier.cc-pay.cn"
+    );
     for (index, (key, value)) in target.query_pairs().enumerate() {
         result.push(if index == 0 { '?' } else { '&' });
         result.extend(url::form_urlencoded::byte_serialize(
@@ -67,6 +71,11 @@ fn direct_url(target: &Url, pii: &[String]) -> String {
         result.push('=');
         if redact::query_key(&key, host == "repair.buaa.edu.cn")
             || (signin && matches!(key.as_ref(), "id" | "taskid"))
+            || (campus_card
+                && matches!(
+                    redact::normalized(&key).as_str(),
+                    "id" | "billid" | "paywayid" | "eccode"
+                ))
             || redact::text(&value, pii) != value
         {
             result.push_str(HIDDEN);

@@ -81,8 +81,26 @@ pub(in super::super) fn sanitize_json(value: &mut Value, path: &str, pii: &[Stri
                                 | "/appou/person/search/queryPersonDetailInfoByPersonsn",
                             "name",
                         ) | ("/app/user/login.action" | "/sscv/getUserProfile", "id")
-                            | ("/venue-zhjs-server/api/orders/lock/code", "data")
+                            | (
+                                "/venue-zhjs-server/api/orders/lock/code" | "/api/bound_ec_tokens",
+                                "data"
+                            )
                             | ("/api/efast/v1/file/batchdownload", "url")
+                            | ("/api/campus_card/balance", "balance" | "unclaimedamount")
+                            | ("/api/pay_ways", "eccode" | "id")
+                            | ("/api/payment", "cashierurl")
+                            | (
+                                "/transaction"
+                                    | "/transaction/pay"
+                                    | "/api/check_pay_result/by_sys",
+                                "id" | "billid"
+                                    | "transactionid"
+                                    | "targetorderid"
+                                    | "returnurl"
+                                    | "money"
+                                    | "eccode"
+                                    | "paywayid"
+                            )
                             | (
                                 "/app/course/get_sign_secret.action"
                                     | "/app/course/stu_scan_sign.action",

@@ -540,3 +540,37 @@ fn 超长正文按字符边界截断() {
         assert!(body.ends_with("...[已截断]"));
     }
 }
+
+#[tokio::test]
+async fn campus_card_hides_private_account_wallet_and_order_details() {
+    let exchanges = vec![
+        json_exchange(
+            "https://pass.cc-pay.cn/api/campus_card/balance?stuNo=private-student",
+            &json!({"data":{"balance":"private-balance"}}),
+        ),
+        json_exchange(
+            "https://pass.cc-pay.cn/api/bound_ec_tokens",
+            &json!({"data":[{"nickName":"private-wallet","id":"private-binding"}]}),
+        ),
+        json_exchange(
+            "https://mall.cc-pay.cn/api/bill/note/feeInfo",
+            &json!({"data":{"realName":"private-name","stuNo":"private-student"}}),
+        ),
+        json_exchange(
+            "https://mall.cc-pay.cn/api/payment",
+            &json!({"data":{"cashierUrl":"https://cashier.cc-pay.cn/cashier?id=private-tx"}}),
+        ),
+        json_exchange(
+            "https://cashier.cc-pay.cn/transaction/pay?id=private-tx&payWayId=private-channel&ecCode=private-bank",
+            &json!({"data":{"targetOrderId":"private-bill","returnUrl":"https://mall.cc-pay.cn/transaction_result?billId=private-bill"}}),
+        ),
+        json_exchange(
+            "https://mall.cc-pay.cn/api/check_pay_result/by_sys?billId=private-bill",
+            &json!({"data":{"id":"private-bill","transactionId":"private-tx","money":"private-money","status":"2"}}),
+        ),
+    ];
+    let export = record_exchanges(ConnectionMode::Direct, exchanges).await;
+    assert!(!export.contains("private-"));
+    let report: Value = serde_json::from_str(&export).unwrap();
+    assert_eq!(body(&report["records"][5])["data"]["status"], "2");
+}

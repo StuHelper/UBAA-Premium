@@ -107,6 +107,7 @@ fn personal_key(key: &str) -> bool {
             | "schoolid"
             | "studentid"
             | "studentno"
+            | "stuno"
             | "xh"
             | "xgh"
             | "yhdm"

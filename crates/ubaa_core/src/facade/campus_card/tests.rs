@@ -1,0 +1,501 @@
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+use ubaa_test_support::{TestTempDir, test_temp_dir};
+
+use super::*;
+use crate::domain::ReadonlyFeature;
+use crate::facade::testing::{
+    ExpectedRequest, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    MockTransport, PanicTransport, TestProbe, set_test_clock,
+};
+use crate::facade::{CoreEvent, NetworkState};
+
+const SSO: &str = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fpass.cc-pay.cn%2Flogin";
+const CALLBACK: &str = "https://pass.cc-pay.cn/login?ticket=ST-fixture";
+const BALANCE: &str =
+    "https://pass.cc-pay.cn/api/campus_card/balance?t=1700000000000&stuNo=fixture-account";
+const WALLETS: &str = "https://pass.cc-pay.cn/api/bound_ec_tokens?t=1700000000000";
+const ITEMS: &str = "https://mall.cc-pay.cn/api/payment_items?t=1700000000000&pageSize=-1";
+const FEE: &str =
+    "https://mall.cc-pay.cn/api/bill/note/feeInfo?t=1700000000000&fromType=campus_card_fee";
+const WAYS: &str =
+    "https://cashier.cc-pay.cn/api/pay_ways?_t=%3D1700000000000&payScene=&goodsId=item";
+const CREATE: &str = "https://mall.cc-pay.cn/api/payment?t=1700000000000";
+const CHECKOUT: &str = "https://cashier.cc-pay.cn/transaction?_t=%3D1700000000000&id=transaction";
+const PAY: &str = "https://cashier.cc-pay.cn/transaction/pay?_t=%3D1700000000000&id=transaction&payWayId=token-channel&phoneNumber=&ecCode=icbc";
+const BILL: &str = "https://mall.cc-pay.cn/api/check_pay_result/by_sys?t=1700000000000&billId=bill";
+
+fn setup(transport: impl HttpTransport + 'static) -> (TestTempDir, UbaaClient) {
+    let root = test_temp_dir("campus_card").unwrap();
+    let client = UbaaClient::with_routing(
+        transport,
+        PanicTransport,
+        FileSessionStore::new(&root).unwrap(),
+        None,
+        TestProbe::Fixed(NetworkState::OffCampus),
+    )
+    .unwrap();
+    set_test_clock(&client, UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    let mut rt = client.runtime_for(ConnectionMode::Direct);
+    rt.set_scoped_cookie("sso=school; Path=/; Secure", SSO)
+        .unwrap();
+    rt.refresh_authentication(&mut || {}).unwrap();
+    rt.remember_account_name(Some("fixture-account"));
+    client.remember_account_username("fixture-account");
+    (root, client)
+}
+
+fn redirect(location: &str) -> ExpectedRequest {
+    let mut reply = HttpResponse::new(302, SSO, vec![]);
+    reply
+        .headers
+        .insert("location".into(), vec![location.to_owned()]);
+    ExpectedRequest::new(HttpMethod::Get, SSO, reply)
+}
+
+fn login() -> [ExpectedRequest; 2] {
+    let mut pass = HttpResponse::new(200, CALLBACK, b"synthetic HTML shell".to_vec());
+    pass.headers.insert(
+        "Set-Cookie".into(),
+        vec!["card=isolated; Domain=cc-pay.cn; Path=/; Secure".into()],
+    );
+    [
+        redirect(CALLBACK),
+        ExpectedRequest::new(HttpMethod::Get, CALLBACK, pass),
+    ]
+}
+
+fn response(url: &str, data: &Value) -> ExpectedRequest {
+    let method = if url == CREATE {
+        HttpMethod::Post
+    } else {
+        HttpMethod::Get
+    };
+    ExpectedRequest::new(
+        method,
+        url,
+        HttpResponse::new(200, url, data.to_string().into_bytes()),
+    )
+}
+
+fn success(url: &str, data: &Value) -> ExpectedRequest {
+    response(url, &json!({"type":200,"success":true,"data":data}))
+}
+
+fn preflight() -> Vec<ExpectedRequest> {
+    let mut steps = login().to_vec();
+    steps.extend([
+        success(
+            ITEMS,
+            &json!({"data":[{"code":"buaa_campus_card_recharge","isActive":true,"id":"item"}]}),
+        ),
+        success(
+            FEE,
+            &json!({"stuNo":"fixture-account","realName":"Fixture"}),
+        ),
+        success(
+            WAYS,
+            &json!({"normal":[{"name":"ecpay_token","id":"token-channel"}],"ecCode":["icbc"]}),
+        ),
+    ]);
+    steps
+}
+
+fn created() -> ExpectedRequest {
+    success(
+        CREATE,
+        &json!({"cashierUrl":"https://cashier.cc-pay.cn/cashier?id=transaction"}),
+    )
+}
+
+fn checkout(money: &str) -> ExpectedRequest {
+    success(
+        CHECKOUT,
+        &json!({"id":"transaction","goodsId":"item","money":money,"currency":"CNY",
+        "status":"wait_payer_pay","targetOrderId":"bill",
+        "returnUrl":"https://mall.cc-pay.cn/transaction_result?billId=bill"}),
+    )
+}
+
+fn bill(status: &str) -> ExpectedRequest {
+    success(
+        BILL,
+        &json!({"id":"bill","transactionId":"transaction","money":"0.1","fromType":"campus_card_fee",
+        "status":status,"note":{"feeInfo":{"paymentItemId":"item"}}}),
+    )
+}
+
+#[tokio::test]
+async fn campus_card_remains_direct_when_portal_prefers_webvpn() {
+    let (_root, client) = setup(PanicTransport);
+    client.routing.record_webvpn_fallback("it.buaa.edu.cn");
+    for (operation, mode) in [
+        (Operation::CampusCard, ConnectionMode::Direct),
+        (
+            Operation::Feature(ReadonlyFeature::Portal),
+            ConnectionMode::WebVpn,
+        ),
+    ] {
+        let route = client.resolve_recovery_operation(operation).await.unwrap();
+        assert_eq!(route.mode, mode);
+    }
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+    assert!(client.campus_card_wallets().await.is_err());
+    assert!(client.campus_card_recharge(10, "icbc").await.is_err());
+    crate::facade::testing::set_route_pin(&client, None);
+    client.direct_state.clear_memory();
+    let failure = client.campus_card_recharge(10, "icbc").await.unwrap_err();
+    assert_eq!(failure.code, ErrorCode::AuthenticationRequired);
+}
+
+#[tokio::test]
+async fn reads_isolate_cookies_and_return_only_balance_and_active_wallet_codes() {
+    let mut steps = login().to_vec();
+    steps.push(success(
+        BALANCE,
+        &json!({"balance":"28.06","unclaimedAmount":"3.1"}),
+    ));
+    steps.extend(login());
+    steps.push(success(
+        WALLETS,
+        &json!([
+            {"nickName":"icbc","isDeleted":false,"id":"fixture-only"},
+            {"nickName":"ccb","isDeleted":true},
+            {"nickName":"icbc","isDeleted":false}
+        ]),
+    ));
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(mock.clone());
+    let mut parent = client.runtime_for(ConnectionMode::Direct);
+    parent
+        .set_scoped_cookie("card=stale; Domain=cc-pay.cn; Path=/; Secure", CALLBACK)
+        .unwrap();
+    assert_eq!(client.campus_card_balance().await.unwrap(), 2806);
+    assert_eq!(client.campus_card_wallets().await.unwrap(), ["icbc"]);
+    mock.assert_exhausted().unwrap();
+    for calls in mock.requests().unwrap().as_chunks::<3>().0 {
+        assert_eq!(calls[0].headers["Cookie"], "sso=school");
+        assert!(!calls[1].headers.contains_key("Cookie"));
+        assert_eq!(calls[2].headers["Cookie"], "card=isolated");
+    }
+    assert_eq!(
+        parent.cookie_value("card", CALLBACK).unwrap().as_deref(),
+        Some("stale")
+    );
+}
+
+#[tokio::test]
+async fn invalid_redirect_and_expired_business_session_stop_at_the_expected_host() {
+    let mut steps = vec![redirect(
+        "https://pass.cc-pay.cn.example.invalid/login?ticket=ST-fixture",
+    )];
+    steps.extend(login());
+    steps.push(response(WALLETS, &json!({"type":401,"success":false})));
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(mock.clone());
+    assert_eq!(
+        client.campus_card_wallets().await.unwrap_err().code,
+        ErrorCode::UpstreamChanged
+    );
+    let error = client.campus_card_wallets().await.unwrap_err();
+    assert!(error.is_business_authentication());
+    assert_eq!(mock.requests().unwrap().len(), 4);
+    assert_eq!(client.active_routes(), [ConnectionMode::Direct]);
+}
+
+#[tokio::test]
+async fn rejects_bad_input_and_duplicate_payments_before_requests() {
+    let (_root, client) = setup(PanicTransport);
+    for (cents, wallet) in [(0, "icbc"), (1, ""), (1, "invalid&wallet")] {
+        assert_eq!(
+            client
+                .campus_card_recharge(cents, wallet)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidInput
+        );
+    }
+    let _busy = client
+        .auth_tree
+        .subsystem_gate(SubsystemKind::CampusCard)
+        .lock()
+        .await;
+    let failure = client
+        .clone_shared_handle()
+        .campus_card_recharge(10, "icbc")
+        .await
+        .unwrap_err();
+    assert_eq!(failure.code, ErrorCode::BusinessUnavailable);
+}
+
+#[tokio::test]
+async fn mismatched_identity_or_wallet_stops_before_creating_an_order() {
+    let mut steps = preflight();
+    steps.truncate(3);
+    steps.push(success(FEE, &json!({"stuNo":"other","realName":"Fixture"})));
+    steps.extend(preflight());
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(mock.clone());
+    assert!(
+        client
+            .campus_card_recharge(10, "icbc")
+            .await
+            .unwrap_err()
+            .is_identity_mismatch()
+    );
+    assert_eq!(
+        client
+            .campus_card_recharge(10, "ccb")
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::BusinessUnavailable
+    );
+    mock.assert_exhausted().unwrap();
+    assert_eq!(mock.write_requests().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn only_explicit_old_order_conflict_allows_one_replacement() {
+    let mut steps = preflight();
+    steps.extend([
+        response(CREATE, &json!({"type":406,"sub_type":4_060_003})),
+        created(),
+        checkout("0.10"),
+        response(PAY, &json!({"type":401})),
+        bill("2"),
+    ]);
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(mock.clone());
+    let mut events = client.subscribe_events();
+    assert_eq!(
+        client.campus_card_recharge(10, "icbc").await,
+        Ok(CampusCardPayment::Syncing)
+    );
+    assert!(
+        matches!(events.try_recv(), Some(CoreEvent::ResourceUpdated { resource, .. }) if resource == "campus")
+    );
+    mock.assert_exhausted().unwrap();
+    let writes = mock.write_requests().unwrap();
+    assert_eq!(writes.len(), 3);
+    for (request, choice) in writes.iter().zip(["", "close-old"]) {
+        assert_eq!(request.url, CREATE);
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["choice"], choice);
+        assert_eq!(body["money"].as_number().unwrap().to_string(), "0.10");
+        assert_eq!(body["itemId"], "item");
+        let identity: Value = serde_json::from_str(body["feeInfo"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            identity,
+            json!({"stuNo":"fixture-account","realName":"Fixture"})
+        );
+    }
+    assert_eq!(writes[2].url, PAY);
+    assert_eq!(writes[2].method, HttpMethod::Get);
+    assert_eq!(writes[2].headers["version"], "v2");
+    assert_eq!(writes[2].headers["Cookie"], "card=isolated");
+}
+
+#[tokio::test]
+async fn repeated_conflict_other_conflict_and_wrong_amount_never_reach_payment() {
+    let conflict = response(CREATE, &json!({"type":406,"sub_type":4_060_003}));
+    for (extra, writes) in [
+        (vec![conflict.clone(), conflict], 2),
+        (
+            vec![response(CREATE, &json!({"type":406,"sub_type":4_060_002}))],
+            1,
+        ),
+        (vec![created(), checkout("0.11")], 1),
+    ] {
+        let mut steps = preflight();
+        steps.extend(extra);
+        let expected = steps.len();
+        let mock = MockTransport::new(steps);
+        let (_root, client) = setup(mock.clone());
+        assert_eq!(
+            client
+                .campus_card_recharge(10, "icbc")
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::BusinessUnavailable
+        );
+        assert_eq!(mock.requests().unwrap().len(), expected);
+        assert_eq!(mock.write_requests().unwrap().len(), writes);
+    }
+}
+
+enum Interruption {
+    LostResponse,
+    AuthenticationBeforeDelivery,
+    RevokeAfterDelivery(AccountFence),
+}
+
+struct Interrupted {
+    mock: MockTransport,
+    at: &'static str,
+    interruption: Interruption,
+}
+
+#[async_trait::async_trait]
+impl HttpTransport for Interrupted {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.mock.execute(request).await
+    }
+
+    async fn execute_write_checked(
+        &self,
+        request: HttpRequest,
+        permit: &crate::ports::WritePermit<'_>,
+    ) -> Result<HttpResponse> {
+        if request.url != self.at {
+            return self.mock.execute_write_checked(request, permit).await;
+        }
+        if matches!(
+            self.interruption,
+            Interruption::AuthenticationBeforeDelivery
+        ) {
+            return Err(UbaaError::authentication_required("合成写前认证失败"));
+        }
+        let reply = self.mock.execute_write_checked(request, permit).await?;
+        if let Interruption::RevokeAfterDelivery(scope) = &self.interruption {
+            scope.revoke();
+            return Ok(reply);
+        }
+        Err(UbaaError::new(
+            ErrorCode::Timeout,
+            crate::error::ErrorKind::Network,
+            true,
+            "合成写后超时",
+        ))
+    }
+}
+
+#[tokio::test]
+async fn sent_order_blocks_reauthentication_even_when_charge_was_not_sent() {
+    let mut steps = preflight();
+    steps.extend([created(), checkout("0.1")]);
+    let expected = steps.len();
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(Interrupted {
+        mock: mock.clone(),
+        at: PAY,
+        interruption: Interruption::AuthenticationBeforeDelivery,
+    });
+    let error = client.campus_card_recharge(10, "icbc").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(
+        mock.requests().unwrap().len(),
+        expected,
+        "建单后不得重新验票"
+    );
+    assert_eq!(mock.write_requests().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn lost_create_or_authentication_failure_after_create_never_replays() {
+    for (at, extra) in [
+        (CREATE, vec![created()]),
+        (
+            PAY,
+            vec![created(), response(CHECKOUT, &json!({"type":401}))],
+        ),
+    ] {
+        let mut steps = preflight();
+        steps.extend(extra);
+        let expected = steps.len();
+        let mock = MockTransport::new(steps);
+        let (_root, client) = setup(Interrupted {
+            mock: mock.clone(),
+            at,
+            interruption: Interruption::LostResponse,
+        });
+        let error = client.campus_card_recharge(10, "icbc").await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+        assert!(!error.retryable);
+        assert_eq!(mock.requests().unwrap().len(), expected);
+        assert_eq!(mock.write_requests().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn lost_get_charge_response_allows_only_readback_of_the_same_order() {
+    for (reply, expected) in [
+        (bill("1"), Ok(CampusCardPayment::Paid)),
+        (
+            response(BILL, &json!({"type":401})),
+            Err(ErrorCode::OutcomeUnknown),
+        ),
+    ] {
+        let mut steps = preflight();
+        steps.extend([
+            created(),
+            checkout("0.10"),
+            response(PAY, &json!({})),
+            reply,
+        ]);
+        let count = steps.len();
+        let mock = MockTransport::new(steps);
+        let (_root, client) = setup(Interrupted {
+            mock: mock.clone(),
+            at: PAY,
+            interruption: Interruption::LostResponse,
+        });
+        assert_eq!(
+            client
+                .campus_card_recharge(10, "icbc")
+                .await
+                .map_err(|e| e.code),
+            expected
+        );
+        assert_eq!(mock.requests().unwrap().len(), count);
+        assert_eq!(mock.write_requests().unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn revoking_the_account_after_create_prevents_charge_and_replay() {
+    let scope = AccountFence::new(1);
+    let mut steps = preflight();
+    steps.push(created());
+    let count = steps.len();
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(Interrupted {
+        mock: mock.clone(),
+        at: CREATE,
+        interruption: Interruption::RevokeAfterDelivery(scope.clone()),
+    });
+    client.bind_account_fence_with_diagnostics(Some(scope), Some("fixture-account".into()));
+    let error = client.campus_card_recharge(10, "icbc").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+    assert_eq!(mock.requests().unwrap().len(), count);
+    assert_eq!(mock.write_requests().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn pending_order_exhausts_only_bounded_readbacks_and_requests_refresh() {
+    let mut steps = preflight();
+    steps.extend([
+        created(),
+        checkout("0.10"),
+        success(PAY, &json!({})),
+        bill("0"),
+        bill("0"),
+        bill("0"),
+    ]);
+    let count = steps.len();
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(mock.clone());
+    let mut events = client.subscribe_events();
+    let error = client.campus_card_recharge(10, "icbc").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+    assert!(!error.retryable);
+    mock.assert_exhausted().unwrap();
+    assert_eq!(mock.requests().unwrap().len(), count);
+    assert_eq!(mock.write_requests().unwrap().len(), 2);
+    assert!(
+        matches!(events.try_recv(), Some(CoreEvent::ResourceNeedsRefresh { resource, .. }) if resource == "campus")
+    );
+}
