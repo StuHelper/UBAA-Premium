@@ -10,6 +10,10 @@ use crate::time::RealTimestamp;
 /// 同一域名临时偏好 `WebVPN` 的纯内存 TTL（15 分钟）。
 pub(crate) const DOMAIN_ROUTE_TTL: Duration = Duration::from_mins(15);
 
+const CARD_PASS: &str = "pass.cc-pay.cn";
+const CARD_MALL: &str = "mall.cc-pay.cn";
+const CARD_CASHIER: &str = "cashier.cc-pay.cn";
+
 /// 单个域名的软路由策略。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum DomainRoutePolicy {
@@ -35,9 +39,9 @@ pub(crate) const DOMAIN_POLICIES: &[(&str, DomainRoutePolicy)] = &[
     ("hzsso.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
     ("221.12.169.12", DomainRoutePolicy::DirectOnly),
     ("hzsm.buaa.edu.cn", DomainRoutePolicy::DirectOnly),
-    ("pass.cc-pay.cn", DomainRoutePolicy::DirectOnly),
-    ("mall.cc-pay.cn", DomainRoutePolicy::DirectOnly),
-    ("cashier.cc-pay.cn", DomainRoutePolicy::DirectOnly),
+    (CARD_PASS, DomainRoutePolicy::DirectOnly),
+    (CARD_MALL, DomainRoutePolicy::DirectOnly),
+    (CARD_CASHIER, DomainRoutePolicy::DirectOnly),
     // OffCampusWebvpn
     ("uc.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
     ("judge.buaa.edu.cn", DomainRoutePolicy::OffCampusWebvpn),
@@ -212,6 +216,14 @@ pub(crate) fn is_direct_only_domain(host: &str) -> bool {
 }
 
 #[must_use]
+pub(crate) fn is_campus_card_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    domains_for(RouteTarget::CampusCard)
+        .iter()
+        .any(|candidate| host.eq_ignore_ascii_case(candidate))
+}
+
+#[must_use]
 pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
     domains_for(target)
         .iter()
@@ -242,7 +254,7 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
     match target {
         RouteTarget::User => &["uc.buaa.edu.cn"],
         RouteTarget::CloudPrint => &[crate::features::cloud_print::HOST],
-        RouteTarget::CampusCard => &["pass.cc-pay.cn", "mall.cc-pay.cn", "cashier.cc-pay.cn"],
+        RouteTarget::CampusCard => &[CARD_PASS, CARD_MALL, CARD_CASHIER],
         RouteTarget::Bhpan => &["bhpan.buaa.edu.cn"],
         RouteTarget::HangzhouCgyy => &["hzsso.buaa.edu.cn", "hzsm.buaa.edu.cn"],
         #[cfg(any(test, feature = "test-support"))]

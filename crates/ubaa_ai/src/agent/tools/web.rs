@@ -14,7 +14,10 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     time::Duration,
 };
-use ubaa_core::facade::{CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url};
+use ubaa_core::facade::{
+    CampusWebpageOutcome, extract_html_redirect_url, is_campus_webpage_url,
+    is_restricted_webpage_url,
+};
 use url::Url;
 
 const DEFAULT_LIMIT: usize = 6000;
@@ -227,7 +230,7 @@ impl ToolHandler for FetchUrl {
     fn plan(&self, args: Value) -> Result<CallPlan, ToolError> {
         let query: FetchArgs = parse(&args)?;
         let parsed = validate_http_url(&query.url)?;
-        let campus = is_campus_webpage_url(parsed.as_str());
+        let campus = use_campus_session(&parsed)?;
         let host = parsed.host_str().map(str::to_owned);
         let mut call = plan(
             args,
@@ -320,7 +323,7 @@ impl ToolHandler for FetchUrl {
 }
 
 async fn fetch(binding: &AgentBinding, parsed: Url) -> Result<(RawPage, &'static str), ToolError> {
-    let target = if is_campus_webpage_url(parsed.as_str()) {
+    let target = if use_campus_session(&parsed)? {
         use ubaa_tools::backend::{CampusFacts, ReadQuery};
         let facts = binding
             .backend
@@ -379,7 +382,7 @@ fn url_name(url: &Url) -> String {
 
 pub(crate) async fn delivery_source(url: &str) -> Result<FileSource, ToolError> {
     let parsed = validate_http_url(url)?;
-    let via_campus = is_campus_webpage_url(parsed.as_str());
+    let via_campus = use_campus_session(&parsed)?;
     if !via_campus {
         resolve_public_addrs(&parsed).await?;
     }
@@ -506,6 +509,21 @@ fn validate_http_url(raw: &str) -> Result<Url, ToolError> {
     Ok(parsed)
 }
 
+fn use_campus_session(url: &Url) -> Result<bool, ToolError> {
+    check_webpage_access(url)?;
+    Ok(is_campus_webpage_url(url.as_str()))
+}
+
+fn check_webpage_access(url: &Url) -> Result<(), ToolError> {
+    if is_restricted_webpage_url(url) {
+        return Err(ToolError::new(
+            ErrorCode::Ineligible,
+            "请通过校园卡功能访问该链接",
+        ));
+    }
+    Ok(())
+}
+
 #[must_use]
 pub(crate) fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
@@ -542,6 +560,7 @@ fn is_blocked_ipv4(v4: Ipv4Addr) -> bool {
 }
 
 async fn resolve_public_addrs(url: &Url) -> Result<(String, Vec<SocketAddr>), ToolError> {
+    check_webpage_access(url)?;
     let host = url
         .host_str()
         .ok_or_else(|| invalid_arg("链接缺少主机名"))?
@@ -987,6 +1006,23 @@ mod tests {
     use futures_util::FutureExt;
     use std::sync::Arc;
     use ubaa_tools::backend::{CampusBackend, CampusFacts, CampusStub, ReadQuery};
+
+    #[test]
+    fn 校园卡链接不能转入公网抓取或文件下载() {
+        fn assert_blocked<T>(result: Result<T, ToolError>) {
+            assert!(result.is_err_and(|error| error.code == ErrorCode::Ineligible));
+        }
+        let direct = "https://MALL.CC-PAY.CN.:8443/fixture";
+        let wrapped = ubaa_core::facade::testing::to_webvpn_url(direct).unwrap();
+        let public = Url::parse("https://example.org/start").unwrap();
+        assert!(!use_campus_session(&public).unwrap());
+        for target in [direct, &wrapped] {
+            assert_blocked(FetchUrl.plan(json!({"url": target})));
+            assert_blocked(delivery_source(target).now_or_never().unwrap());
+            let next = public.join(target).unwrap();
+            assert_blocked(fetch_public_url(next).now_or_never().unwrap());
+        }
+    }
 
     #[test]
     fn blocks_private_loopback_and_cgnat_ips_but_allows_public_ips() {

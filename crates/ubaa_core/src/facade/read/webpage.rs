@@ -1,7 +1,7 @@
 //! 复用当前账号会话与 Direct/WebVPN 软路由读取 `*.buaa.edu.cn` 网页的只读入口。
 //!
 //! 本入口使用隔离的临时 Cookie 容器（`fork_with_cookie_filter`），不会把抓到的页面
-//! Cookie 回写到主业务会话；重定向一旦跳出 `*.buaa.edu.cn`，立刻停止携带校园凭据并
+//! Cookie 回写到主业务会话。校园卡专用地址禁止通过网页工具访问。其他外部跳转
 //! 返回 [`CampusWebpageOutcome::ExternalRedirect`] 交由调用方走无 Cookie 公网通道。
 
 use scraper::{ElementRef, Html, Selector};
@@ -9,13 +9,13 @@ use std::sync::LazyLock;
 use url::Url;
 
 use super::super::types::Operation;
-use crate::connection::from_webvpn_url;
+use crate::connection::{WEBVPN_HOST, from_webvpn_url};
 use crate::domain::ReadonlyFeature;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::facade::{RoutedError, RoutedResult, UbaaClient};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::routing::domains::{
-    OFF_CAMPUS_WEBVPN_DOMAINS, is_allowed_domain, is_direct_only_domain,
+    OFF_CAMPUS_WEBVPN_DOMAINS, is_allowed_domain, is_campus_card_host, is_direct_only_domain,
 };
 use crate::runtime::ClientRuntime;
 
@@ -26,7 +26,6 @@ static INLINE_SCRIPT: LazyLock<Selector> =
 
 const MAX_REDIRECTS: usize = 8;
 const MAX_CAMPUS_WEBPAGE_BYTES: usize = 4 * 1024 * 1024;
-const WEBVPN_HOST: &str = "d.buaa.edu.cn";
 const SSO_HOST: &str = "sso.buaa.edu.cn";
 
 /// 校园网页只读抓取结果。
@@ -56,15 +55,38 @@ pub fn is_campus_webpage_url(raw: &str) -> bool {
     normalize_campus_url(raw).is_ok()
 }
 
-fn is_campus_host(host: &str) -> bool {
+/// 判断校园和公网网页工具都禁止访问的专用链接，含可还原的 `WebVPN` 链接。
+#[must_use]
+pub fn is_restricted_webpage_url(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if host.trim_end_matches('.') != WEBVPN_HOST {
+        return is_campus_card_host(host);
+    }
+    // 只用标准网关地址还原路径中的目标，避免带尾点的网关链接被当成公网地址。
+    let gateway = format!("https://{WEBVPN_HOST}{}", url.path());
+    from_webvpn_url(&gateway)
+        .ok()
+        .and_then(|direct| Url::parse(&direct).ok())
+        .is_some_and(|target| target.host_str().is_some_and(is_campus_card_host))
+}
+
+fn is_campus_target(url: &Url) -> Result<bool> {
+    if is_restricted_webpage_url(url) {
+        return Err(UbaaError::invalid_input("网页工具不能访问校园卡专用链接"));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| UbaaError::invalid_input("链接缺少主机名"))?;
     let host = host.trim_matches(['[', ']']).to_ascii_lowercase();
     if matches!(host.as_str(), WEBVPN_HOST | "mail.buaa.edu.cn") {
-        return false;
+        return Ok(false);
     }
-    host == "buaa.edu.cn"
+    Ok(host == "buaa.edu.cn"
         || host.ends_with(".buaa.edu.cn")
         || is_allowed_domain(&host)
-        || is_direct_only_domain(&host)
+        || is_direct_only_domain(&host))
 }
 
 fn is_sso_logout(url: &Url) -> bool {
@@ -95,10 +117,7 @@ fn normalize_campus_url(raw: &str) -> Result<Url> {
     } else {
         parsed
     };
-    let host = logical
-        .host_str()
-        .ok_or_else(|| UbaaError::invalid_input("链接缺少主机名"))?;
-    if !is_campus_host(host) {
+    if !is_campus_target(&logical)? {
         return Err(UbaaError::invalid_input("该链接不属于北航校园域"));
     }
     if is_sso_logout(&logical) {
@@ -372,7 +391,7 @@ async fn fetch_in_isolated_runtime(
             {
                 return Err(UbaaError::invalid_input("重定向到不支持的链接协议"));
             }
-            if !next.host_str().is_some_and(is_campus_host) {
+            if !is_campus_target(&next)? {
                 return Ok(CampusWebpageOutcome::ExternalRedirect { url: next.into() });
             }
             current = next;
@@ -396,7 +415,7 @@ async fn fetch_in_isolated_runtime(
             && next.password().is_none()
             && next != current
         {
-            if !next.host_str().is_some_and(is_campus_host) {
+            if !is_campus_target(&next)? {
                 return Ok(CampusWebpageOutcome::ExternalRedirect { url: next.into() });
             }
             current = next;
@@ -455,6 +474,78 @@ impl UbaaClient {
 mod tests {
     use super::*;
     use crate::connection::to_webvpn_url;
+    use crate::facade::ConnectionMode;
+    use crate::facade::testing::{
+        ExpectedRequest, FileSessionStore, HttpMethod, MockTransport, PanicTransport, TestProbe,
+    };
+    use crate::routing::domains::domains_for;
+    use ubaa_test_support::test_temp_dir;
+
+    #[tokio::test]
+    async fn 校园卡专用链接在选路和请求前被拒绝() {
+        let root = test_temp_dir("webpage_card").unwrap();
+        let client = UbaaClient::with_routing(
+            PanicTransport,
+            PanicTransport,
+            FileSessionStore::new(&root).unwrap(),
+            None,
+            TestProbe::Never,
+        )
+        .unwrap();
+        for host in domains_for(Operation::CampusCard) {
+            let direct = format!("https://{host}/fixture");
+            let wrapped = to_webvpn_url(&direct).unwrap();
+            for url in [
+                wrapped.replace(WEBVPN_HOST, &format!("{WEBVPN_HOST}.")),
+                wrapped,
+                direct,
+                format!("http://{}.:8080/fixture", host.to_ascii_uppercase()),
+            ] {
+                assert!(is_restricted_webpage_url(&Url::parse(&url).unwrap()));
+                assert!(!is_campus_webpage_url(&url));
+                let error = client.fetch_campus_webpage(&url).await.unwrap_err();
+                assert_eq!(error.error.code, ErrorCode::InvalidInput);
+                assert!(error.resolution.is_none());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn 校园网页拒绝跳到校园卡且不转交公网() {
+        const START: &str = "https://jiaowu.buaa.edu.cn/notice";
+        let target = format!("https://{}/fixture", domains_for(Operation::CampusCard)[0]);
+        let wrapped = to_webvpn_url(&target).unwrap();
+        let mut redirect = HttpResponse::new(302, START, vec![]);
+        redirect
+            .headers
+            .insert("Location".into(), vec![target.clone()]);
+        let meta = format!(r#"<meta http-equiv="refresh" content="0;url={wrapped}">"#);
+        let script = format!("<script>location='{target}'</script>");
+        let responses = [
+            redirect,
+            HttpResponse::new(200, START, meta.into_bytes()),
+            HttpResponse::new(200, START, script.into_bytes()),
+        ];
+        let count = responses.len();
+        let mock = MockTransport::new(
+            responses.map(|response| ExpectedRequest::new(HttpMethod::Get, START, response)),
+        );
+        let root = test_temp_dir("webpage_card_redirect").unwrap();
+        let client = UbaaClient::with_routing(
+            mock.clone(),
+            PanicTransport,
+            FileSessionStore::new(&root).unwrap(),
+            Some(ConnectionMode::Direct),
+            TestProbe::Never,
+        )
+        .unwrap();
+        for _ in 0..count {
+            let error = client.fetch_campus_webpage(START).await.unwrap_err();
+            assert_eq!(error.error.code, ErrorCode::InvalidInput);
+        }
+        mock.assert_exhausted().unwrap();
+        assert_eq!(mock.requests().unwrap().len(), count);
+    }
 
     #[test]
     fn mail_网页不携带学校登录态() {
@@ -497,7 +588,7 @@ mod tests {
         let base = Url::parse("https://jiaowu.buaa.edu.cn/notice/1").unwrap();
         let next =
             resolve_next_url(base.as_str(), &base, "https://mp.weixin.qq.com/s/abc").unwrap();
-        assert!(!next.host_str().is_some_and(is_campus_host));
+        assert!(!is_campus_target(&next).unwrap());
     }
 
     #[test]
@@ -507,7 +598,7 @@ mod tests {
         let wrapped_target = to_webvpn_url("https://example.org/doc").unwrap();
         let next = resolve_next_url(&wire_base, &base, &wrapped_target).unwrap();
         assert_eq!(next.as_str(), "https://example.org/doc");
-        assert!(!next.host_str().is_some_and(is_campus_host));
+        assert!(!is_campus_target(&next).unwrap());
     }
 
     #[test]
