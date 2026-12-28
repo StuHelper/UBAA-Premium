@@ -3,34 +3,41 @@ import 'package:ubaa_bindings/ubaa_bindings.dart'
     show BridgeClient, BridgeError;
 
 import '../bridge_exceptions.dart';
+import '../live_bridge_mappers.dart' show throwMappedBridgeError;
 
 final class LiveCampusCardService implements CampusCardService {
   const LiveCampusCardService(this._client);
 
   final BridgeClient _client;
 
-  @override
-  Future<int> balance() => _client.campusCardBalance();
-
-  @override
-  Future<List<String>> wallets() => _client.campusCardWallets();
-
-  @override
-  Future<CampusCardPayment> recharge(int cents, String wallet) async {
+  Future<T> _call<T>(Future<T> Function() call, {bool payment = false}) async {
     try {
-      return await _client.campusCardRecharge(cents: cents, wallet: wallet);
-    } on BridgeError {
-      // SessionServices 统一处理 Core 返回的错误码和安全诊断。
-      rethrow;
-    } on Object catch (_, stack) {
-      // 付款调用已交给原生端，桥接异常不能推断扣款失败。
-      Error.throwWithStackTrace(
-        const BackendException(
-          UbaaErrorCode.outcomeUnknown,
-          resolvedRoute: ConnectionMode.direct,
-        ),
-        stack,
-      );
+      return await call();
+    } on Object catch (error, stack) {
+      if (payment && error is! BridgeError) {
+        // 付款已交给原生端。桥接中断时不能断定请求是否送达，也无法推断实际路线。
+        Error.throwWithStackTrace(
+          const BackendException(
+            UbaaErrorCode.outcomeUnknown,
+            kind: UbaaErrorKind.upstream,
+            retryable: false,
+          ),
+          stack,
+        );
+      }
+      throwMappedBridgeError(error, stack);
     }
   }
+
+  @override
+  Future<int> balance() => _call(_client.campusCardBalance);
+
+  @override
+  Future<List<String>> wallets() => _call(_client.campusCardWallets);
+
+  @override
+  Future<CampusCardPayment> recharge(int cents, String wallet) => _call(
+    () => _client.campusCardRecharge(cents: cents, wallet: wallet),
+    payment: true,
+  );
 }

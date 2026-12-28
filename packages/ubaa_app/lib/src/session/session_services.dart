@@ -720,16 +720,19 @@ final class _CampusCard implements CampusCardService {
       // 旧的快捷设置可能指向已解绑的钱包，不能自动改用其他钱包。
       final bound = await wallets();
       _checkCurrent();
-      if (!bound.contains(wallet)) {
-        throw const UiError(
-          code: UbaaErrorCode.businessUnavailable,
-          title: '钱包不可用',
-          message: '选中的数币钱包已不可用，请重新选择',
-        );
-      }
       final result = await scope.write(
         DiagnosticOperation.campusCardRecharge,
-        () => service.recharge(cents, wallet),
+        () async {
+          if (!bound.contains(wallet)) {
+            throw const UiError(
+              code: UbaaErrorCode.businessUnavailable,
+              kind: UbaaErrorKind.upstream,
+              title: '钱包不可用',
+              message: '选中的数币钱包已不可用，请重新选择',
+            );
+          }
+          return service.recharge(cents, wallet);
+        },
       );
       if (!scope.current()) {
         throw const UiError(

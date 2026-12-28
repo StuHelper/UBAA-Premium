@@ -38,6 +38,7 @@ void main() {
       'home_todos',
       'course_hub',
       'cache',
+      'campus_card',
       'app_service',
       'agenda',
     };
