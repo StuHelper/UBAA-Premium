@@ -150,6 +150,8 @@ abstract interface class UbaaShellHost {
   CampusCardService? get campusCardService;
   Future<CampusCardSettings?> readCampusCardSettings();
   Future<void> saveCampusCardSettings(CampusCardSettings settings);
+  Future<bool> readCampusCardReview();
+  Future<void> saveCampusCardReview(bool pending);
   ValueListenable<CampusAccountOverview>? get campusOverview;
   ValueChanged<bool>? get onCampusVisibilityChanged;
   IhomeService? get ihomeService;
@@ -486,6 +488,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
     changed: () => _updateShell(() {}),
     readSettings: () => _host.readCampusCardSettings(),
     saveSettings: (value) => _host.saveCampusCardSettings(value),
+    readReview: () => _host.readCampusCardReview(),
+    saveReview: (pending) => _host.saveCampusCardReview(pending),
+    now: () => (_host.homeClock ?? clock).now(),
+    metricsSlot: () => _host.store?.campusMetrics,
   );
 
   bool get _hasCampusCard =>
@@ -505,13 +511,22 @@ class _UbaaMainShellState extends WidgetNavigationState {
             : null,
         reset: reset,
         accountChanged: accountChanged,
+        overview: _host.campusOverview,
       );
 
   late final _campusLoader = CampusAccountLoader(
     service: _host.campusAccountService,
     now: () => (_host.homeClock ?? clock).now(),
-    changed: () => mounted ? _updateShell(() {}) : null,
+    changed: _campusAccountChanged,
   );
+
+  void _campusAccountChanged() {
+    if (!mounted) return;
+    if (_host.campusOverview == null) {
+      _campusCard.observeMetrics(_campusLoader.overview!.metrics);
+    }
+    _updateShell(() {});
+  }
 
   void _updateShell(VoidCallback change) {
     setState(change);

@@ -115,6 +115,31 @@ class _QuickRechargeSettingsState extends State<QuickRechargeSettings> {
     final limit = campusCardCents(_threshold.text);
     final amount = campusCardCents(_recharge.text);
     final wallet = _wallet;
+    final current = widget.current;
+    final disable = current != null && current.thresholdCents > 0
+        ? TextButton(
+            onPressed: () => Navigator.pop(
+              context,
+              CampusCardSettings(
+                wallet: current.wallet,
+                thresholdCents: 0,
+                rechargeCents: current.rechargeCents,
+              ),
+            ),
+            child: const Text('关闭提醒'),
+          )
+        : null;
+    final cancel = TextButton(
+      onPressed: () => Navigator.pop(context),
+      child: const Text('取消'),
+    );
+    if (widget.wallets.isEmpty) {
+      return AlertDialog(
+        title: const Text('快捷充值设置'),
+        content: const Text('关闭首页低余额提醒后，仍会保留原来的快捷充值金额和钱包设置。'),
+        actions: [cancel, ?disable],
+      );
+    }
     final theme = Theme.of(context);
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
@@ -161,10 +186,8 @@ class _QuickRechargeSettingsState extends State<QuickRechargeSettings> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
+        if (wallet == null) ?disable,
+        cancel,
         FilledButton(
           onPressed:
               wallet == null || limit == null || amount == null || amount == 0

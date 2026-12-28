@@ -39,6 +39,10 @@ void main() {
       encode: (value) => value,
     );
     final recent = MemoryRecentFeatureStore();
+    final card = _cardStore();
+    await card.review.begin(dataId);
+    expect(await card.review.pending('other'), isFalse);
+    await card.review.begin('other');
     await recent.write(dataId, [FeatureId.exam]);
     await recent.write('other', [FeatureId.exam]);
     var revoked = 0;
@@ -46,7 +50,7 @@ void main() {
       receipt: receipt,
       gateway: _Widgets(() => revoked++),
       campusPreferenceStore: MemoryCampusPreferenceStore(),
-      campusCardStore: _cardStore(),
+      campusCardStore: card,
       placeStore: memoryPlacePreferenceStore(allowedKeys: {}),
       recentFeatureStore: recent,
       bykcFilterStore: MemoryBykcCourseFilterStore(),
@@ -58,10 +62,13 @@ void main() {
     await store.signOut();
     await open().reconcilePreferences(store);
     expect(await recent.read(dataId), [FeatureId.exam]);
+    expect(await card.review.pending(dataId), isTrue);
     expect(revoked, 0);
     await store.removeAccount(dataId);
     await open().reconcilePreferences(store);
     expect(await recent.read(dataId), isEmpty);
+    expect(await card.review.pending(dataId), isFalse);
+    expect(await card.review.pending('other'), isTrue);
     expect(await recent.read('other'), [FeatureId.exam]);
     expect(revoked, 1);
     expect(await receipt.read('current'), isNull);

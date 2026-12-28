@@ -125,7 +125,7 @@ class _CampusCardViewState extends State<CampusCardView> {
   }
 
   Future<void> _confirm(int cents, String wallet) async {
-    if (_dialogBusy || _card.paying || _card.needsReview) return;
+    if (_dialogBusy || !_card.canPay) return;
     final revision = _card.generation.value;
     setState(() => _dialogBusy = true);
     try {
@@ -153,7 +153,7 @@ class _CampusCardViewState extends State<CampusCardView> {
         builder: (_) => UiScopeBoundary(
           generation: _card.generation,
           child: QuickRechargeSettings(
-            wallets: _wallets,
+            wallets: _error == null ? _wallets : const [],
             current: _card.settings,
           ),
         ),
@@ -184,8 +184,9 @@ class _CampusCardViewState extends State<CampusCardView> {
     }
     final cents = campusCardCents(_amount.text);
     final wallet = _selected;
-    final busy = _card.paying || _dialogBusy;
+    final busy = _card.paying || _card.clearing || _dialogBusy;
     final ready = !busy && !_loading && _error == null && _wallets.isNotEmpty;
+    final canDisable = (_card.settings?.thresholdCents ?? 0) > 0;
     return ListView(
       padding: UbaaTheme.pageInsets(context, top: 12, bottom: 32),
       children: [
@@ -201,10 +202,21 @@ class _CampusCardViewState extends State<CampusCardView> {
                   loading: _balanceLoading,
                   error: _balanceError,
                   onRefresh: busy || _balanceLoading ? null : _loadBalance,
-                  onSettings: ready && _card.supportsQuickRecharge
+                  onSettings:
+                      _card.supportsQuickRecharge &&
+                          (ready || !busy && !_loading && canDisable)
                       ? _settings
                       : null,
                 ),
+                if (_card.settingsIssue case final error?) ...[
+                  const SizedBox(height: 12),
+                  const _PaymentNotice(
+                    message: '快捷充值设置读取失败。请重新设置，或手动充值。',
+                    needsReview: false,
+                  ),
+                  if (uiErrorDetailsAction(context, error) case final details?)
+                    TextButton(onPressed: details, child: const Text('错误详情')),
+                ],
                 const SizedBox(height: 24),
                 RechargeAmountField(
                   controller: _amount,
@@ -247,7 +259,8 @@ class _CampusCardViewState extends State<CampusCardView> {
                   FilledButton(
                     key: const ValueKey('campus-card-pay'),
                     onPressed:
-                        ready &&
+                        _card.canPay &&
+                            ready &&
                             cents != null &&
                             cents > 0 &&
                             wallet != null &&

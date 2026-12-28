@@ -56,6 +56,8 @@ class ShellFixture {
     this.campusCardService,
     this.onReadCampusCardSettings,
     this.onSaveCampusCardSettings,
+    this.onReadCampusCardReview,
+    this.onSaveCampusCardReview,
     this.campusOverview,
     this.ihomeService,
     this.repairAccess,
@@ -160,6 +162,8 @@ class ShellFixture {
   final CampusCardService? campusCardService;
   final Future<CampusCardSettings?> Function()? onReadCampusCardSettings;
   final Future<void> Function(CampusCardSettings)? onSaveCampusCardSettings;
+  final Future<bool> Function()? onReadCampusCardReview;
+  final Future<void> Function(bool)? onSaveCampusCardReview;
   final ValueListenable<CampusAccountOverview>? campusOverview;
   final IhomeService? ihomeService;
   final RepairAccess? repairAccess;
@@ -375,6 +379,12 @@ final class _FixtureShellHost implements UbaaShellHost {
   @override
   Future<void> saveCampusCardSettings(CampusCardSettings settings) =>
       _f.onSaveCampusCardSettings!(settings);
+  @override
+  Future<bool> readCampusCardReview() async =>
+      await _f.onReadCampusCardReview?.call() ?? false;
+  @override
+  Future<void> saveCampusCardReview(bool pending) async =>
+      _f.onSaveCampusCardReview?.call(pending);
   @override
   ValueListenable<CampusAccountOverview>? get campusOverview =>
       _f.campusOverview;

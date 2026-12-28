@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
@@ -15,6 +16,7 @@ const _quick = CampusCardSettings(
 
 class _Portal implements CampusAccountService {
   String? balance = '9.99';
+  DateTime? fetchedAt;
   CampusArea? onlineCardCampus = CampusArea.beijing;
   int reads = 0;
   Completer<void>? gate;
@@ -23,7 +25,7 @@ class _Portal implements CampusAccountService {
   Future<CampusMetrics> metrics() async {
     reads++;
     await gate?.future;
-    final at = DateTime.utc(2026, 11, 13);
+    final at = fetchedAt ?? clock.now();
     return CampusMetrics(
       onlineCardCampus: onlineCardCampus,
       cardBalance: switch (balance) {
@@ -106,6 +108,10 @@ Future<void> _open(
   ),
   String accountId = 'account-a',
   bool connecting = false,
+  int preferencesRevision = 0,
+  Future<bool> Function()? readReview,
+  Future<void> Function(bool)? saveReview,
+  ValueNotifier<CampusAccountOverview>? overview,
   bool writeEnabled = true,
   HomeState? homeState,
 }) async {
@@ -127,6 +133,10 @@ Future<void> _open(
         child: ShellFixture(
           cacheAccountId: accountId,
           connecting: connecting,
+          localPreferencesRevision: preferencesRevision,
+          onReadCampusCardReview: readReview,
+          onSaveCampusCardReview: saveReview,
+          campusOverview: overview,
           writeEnabled: writeEnabled,
           homeState: homeState,
           user: const UserSummary(username: 'fixture', displayName: '测试同学'),
@@ -171,6 +181,148 @@ void main() {
     expect(quickPay, findsNothing);
     expect(payments.balanceReads, 0);
   });
+
+  testWidgets('同号断网重连、重载偏好仍等待同一笔付款，回执到达后才解除保护', (tester) async {
+    final portal = _Portal();
+    final payments = _Payments()..gate = Completer();
+    final writes = <bool>[];
+    Future<void> show({bool offline = false, int revision = 0}) => _open(
+      tester,
+      portal,
+      payments,
+      connecting: offline,
+      preferencesRevision: revision,
+      readReview: () async => writes.lastOrNull ?? false,
+      saveReview: (pending) async => writes.add(pending),
+    );
+    await show();
+    final pay = find.widgetWithText(FilledButton, '充值 ¥50');
+    final callback = tester.widget<FilledButton>(pay).onPressed!;
+    await tester.tap(pay);
+    await tester.pump();
+    expect(writes, [true]);
+    expect(payments.submitted, [(5000, 'icbc')]);
+    await show(offline: true);
+    await show();
+    await show(revision: 1);
+    expect(find.text('正在充值…'), findsOneWidget);
+    expect(find.text('查看'), findsNothing);
+    expect(pay, findsNothing);
+    callback();
+    payments.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('已支付 ¥50.00。'), findsOneWidget);
+    expect(payments.submitted, [(5000, 'icbc')]);
+    expect(writes, [true, false]);
+  });
+
+  testWidgets('我的页面更新余额或读取失败，同一首页的旧按钮立即失效', (tester) async {
+    final portal = _Portal();
+    final payments = _Payments();
+    await _open(tester, portal, payments);
+    final pay = find.widgetWithText(FilledButton, '充值 ¥50');
+    final old = tester.widget<FilledButton>(pay).onPressed!;
+    for (final balance in ['51', '1.23', null]) {
+      portal.balance = balance;
+      await tester.tap(find.byKey(const ValueKey('tab-我的')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab-首页')));
+      await tester.pumpAndSettle();
+      expect(pay, balance == '1.23' ? findsOneWidget : findsNothing);
+      old();
+      await tester.pump();
+      expect(payments.submitted, isEmpty);
+    }
+  });
+
+  testWidgets('首页付款完成后重读同一旧余额不能恢复按钮，有效期届满也不可再点击', (tester) async {
+    final portal = _Portal()..fetchedAt = clock.now();
+    final payments = _Payments();
+    await _open(tester, portal, payments);
+    final pay = find.widgetWithText(FilledButton, '充值 ¥50');
+    await tester.tap(pay);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭充值提示'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(pay, findsNothing);
+    portal.fetchedAt = clock.now();
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    final old = tester.widget<FilledButton>(pay).onPressed!;
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pumpAndSettle();
+    expect(pay, findsNothing);
+    old();
+    expect(payments.submitted, [(5000, 'icbc')]);
+  });
+
+  testWidgets('写入本地标记期间收到新的高余额时取消快捷付款，迟到的低余额不复用', (tester) async {
+    final portal = _Portal();
+    final payments = _Payments();
+    final overview = ValueNotifier(const CampusAccountOverview());
+    final saved = Completer<void>();
+    final writes = <bool>[];
+    await _open(
+      tester,
+      portal,
+      payments,
+      overview: overview,
+      saveReview: (pending) async {
+        writes.add(pending);
+        if (pending) await saved.future;
+      },
+    );
+    final pay = find.widgetWithText(FilledButton, '充值 ¥50');
+    final older = await portal.metrics();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(pay);
+    await tester.pump();
+    expect(writes, [true]);
+    expect(payments.submitted, isEmpty);
+    portal.balance = '20';
+    overview.value = CampusAccountOverview(
+      metrics: CampusSection.ready(await portal.metrics()),
+    );
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(writes, [true, false]);
+    expect(payments.submitted, isEmpty);
+    await tester.tap(find.byTooltip('关闭充值提示'));
+    await tester.pumpAndSettle();
+    overview.value = CampusAccountOverview(metrics: CampusSection.ready(older));
+    await tester.pumpAndSettle();
+    expect(pay, findsNothing);
+  });
+
+  for (final unavailable in [false, true]) {
+    testWidgets('钱包${unavailable ? "读取失败" : "全部解绑"}时单独关闭快捷提醒并保留原配置', (
+      tester,
+    ) async {
+      final payments = _Payments()
+        ..offline = unavailable
+        ..boundWallets = [];
+      CampusCardSettings? stored;
+      await _open(
+        tester,
+        _Portal(),
+        payments,
+        save: (value) async => stored = value,
+      );
+      await tester.tap(find.text('¥9.99'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('快捷充值设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('关闭提醒'));
+      await tester.pumpAndSettle();
+      expect(stored?.encode(), {..._quick.encode(), 'threshold': 0});
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(FilledButton, '充值 ¥50'), findsNothing);
+      expect(payments.submitted, isEmpty);
+    });
+  }
 
   testWidgets('刷新时收起旧提示；余额等于阈值或门户查询失败不出现按钮', (tester) async {
     final portal = _Portal();

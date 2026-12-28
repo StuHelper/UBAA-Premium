@@ -47,6 +47,7 @@ class HostLocalDataStores {
     placeStore,
     campusPreferenceStore,
     campusCardStore,
+    campusCardStore.review,
   ];
 
   /// 除 `placeStore`（迁移后需触发恢复）和 `campusPreferenceStore`（`auto` 时需清除别名）
@@ -219,8 +220,23 @@ class HostLocalData {
           }
           for (final store in _stores._standardMigratableStores) {
             owner.checkCurrent();
-            changed =
-                await store.migrateAccount(alias, owner.accountKey) || changed;
+            try {
+              changed =
+                  await store.migrateAccount(alias, owner.accountKey) ||
+                  changed;
+            } on Object catch (error, stack) {
+              if (store == _stores.campusCardStore &&
+                  _isMounted() &&
+                  owner.isActive) {
+                owner.diagnostics.capture(
+                  DiagnosticOperation.campusCardSettings,
+                  error,
+                  stack,
+                  background: true,
+                );
+              }
+              rethrow;
+            }
           }
           owner.checkCurrent();
           if (_isMounted() && changed) _preferencesChanged();
@@ -247,22 +263,48 @@ class HostLocalData {
     return enqueued;
   }
 
-  Future<CampusCardSettings?> readCampusCardSettings() async {
-    await preferenceMigration;
-    owner.checkCurrent();
-    final value = await _stores.campusCardStore.read(owner.accountKey);
-    owner.checkCurrent();
-    return value;
+  Future<T> _cardPreference<T>(
+    DiagnosticOperation operation,
+    Future<T> Function(String account) run,
+  ) async {
+    try {
+      await preferenceMigration;
+      owner.checkCurrent();
+      final value = await run(owner.accountKey);
+      owner.checkCurrent();
+      return value;
+    } on Object catch (error, stack) {
+      owner.checkCurrent();
+      if (!_isMounted()) rethrow;
+      throw owner.diagnostics.capture(operation, error, stack);
+    }
   }
 
-  Future<void> saveCampusCardSettings(CampusCardSettings settings) async {
-    await preferenceMigration;
-    owner.checkCurrent();
-    await owner.trackWrite(
-      _stores.campusCardStore.write(owner.accountKey, settings),
-    );
-    owner.checkCurrent();
-  }
+  Future<CampusCardSettings?> readCampusCardSettings() => _cardPreference(
+    DiagnosticOperation.campusCardSettings,
+    _stores.campusCardStore.read,
+  );
+
+  Future<void> saveCampusCardSettings(CampusCardSettings settings) =>
+      _cardPreference(
+        DiagnosticOperation.campusCardSettings,
+        (account) =>
+            owner.trackWrite(_stores.campusCardStore.write(account, settings)),
+      );
+
+  Future<bool> readCampusCardReview() => _cardPreference(
+    DiagnosticOperation.campusCardReview,
+    _stores.campusCardStore.review.pending,
+  );
+
+  Future<void> saveCampusCardReview(bool pending) => _cardPreference(
+    DiagnosticOperation.campusCardReview,
+    (account) => owner.trackWrite(
+      pending
+          ? _stores.campusCardStore.review.begin(account)
+          : _stores.campusCardStore.review.clearAccount(account),
+    ),
+  );
 
   Future<List<FeatureId>> readRecentFeatures() async {
     await preferenceMigration;
