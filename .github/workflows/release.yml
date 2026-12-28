@@ -67,23 +67,11 @@ jobs:
       - name: 准备 Android 固定组件与 Gradle Wrapper
         uses: ./.github/actions/android_setup
         with:
-          cache-deps: 'false'
+          release: 'true'
       - name: 还原 Android 签名文件
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: python3 scripts/release/platforms/materials.py android
-      - name: 扩展交换空间以容纳三架构 Release LTO
-        shell: bash
-        run: |
-          set -euo pipefail
-          free -h
-          if [[ ! -f /mnt/ubaa_swapfile ]]; then
-            sudo fallocate -l 12G /mnt/ubaa_swapfile
-            sudo chmod 600 /mnt/ubaa_swapfile
-            sudo mkswap /mnt/ubaa_swapfile
-            sudo swapon /mnt/ubaa_swapfile
-          fi
-          free -h
       - name: 顺序构建并检查 Android 三架构 APK
         shell: bash
         env:

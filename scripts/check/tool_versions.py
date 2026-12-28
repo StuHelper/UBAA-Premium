@@ -44,8 +44,8 @@ def main():
             raise ValueError(f'{label} 未同步唯一版本清单')
     for path in (ROOT / '.github').rglob('*.yml'):
         for action in re.findall(r'\buses:\s*(\S+)', path.read_text()):
-            # 定时工作流只能从默认分支 main 触发，因此需要复用 dev 上的 ci.yml。
-            if action == 'BUAASubnet/UBAA/.github/workflows/ci.yml@dev':
+            # 夜间验收从 main 触发，必须使用增强仓库 dev 同一提交中的工作流。
+            if action == 'StuHelper/UBAA-Premium/.github/workflows/ci.yml@dev':
                 continue
             if not action.startswith('./') and not re.fullmatch(r'[^@]+@[a-f0-9]{40}', action):
                 raise ValueError(f'{path.relative_to(ROOT)} 的第三方 Action 未锁定 SHA')

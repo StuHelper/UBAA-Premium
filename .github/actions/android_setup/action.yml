@@ -1,6 +1,10 @@
 name: 准备固定 Android SDK 与 Gradle Wrapper
 description: 缓存并安装固定版本 Android 组件、Gradle Wrapper 与可选依赖缓存
 inputs:
+  release:
+    description: 发布构建跳过 Gradle 依赖缓存，并为 Rust LTO 准备交换空间
+    required: false
+    default: 'false'
   cache-deps:
     description: 是否缓存 Gradle modules-2 依赖目录
     required: false
@@ -45,7 +49,7 @@ runs:
         path: ~/.gradle/wrapper
         key: ${{ runner.os }}-gradle-wrapper-${{ hashFiles('apps/ubaa_flutter/android/gradle/wrapper/gradle-wrapper.properties') }}
     - name: 缓存 Gradle 依赖
-      if: inputs.cache-deps == 'true'
+      if: inputs.cache-deps == 'true' && inputs.release != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       env:
         TAR_OPTIONS: '--exclude=*.lock --exclude=gc.properties'
@@ -75,3 +79,16 @@ runs:
           printf 'Gradle 发行包准备失败，5 秒后重试（%s/3）\n' "$attempt" >&2
           sleep 5
         done
+    - name: 为 Android Release 的链接时优化扩展交换空间
+      if: inputs.release == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        free -h
+        if [[ ! -f /mnt/ubaa_swapfile ]]; then
+          sudo fallocate -l 12G /mnt/ubaa_swapfile
+          sudo chmod 600 /mnt/ubaa_swapfile
+          sudo mkswap /mnt/ubaa_swapfile
+          sudo swapon /mnt/ubaa_swapfile
+        fi
+        free -h

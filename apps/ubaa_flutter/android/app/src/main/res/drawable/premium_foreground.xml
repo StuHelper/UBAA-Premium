@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 直接复用原字标的透明轮廓，保留各密度下的留白和字距。 -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@mipmap/ic_launcher_foreground"
+    android:gravity="fill"
+    android:tint="@color/premium_gold"
+    android:tintMode="src_in" />

@@ -9,7 +9,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// 仅专用合成材料Debug入口选择独立沙箱，普通构建保留生产applicationId。
+// 合成材料沿用测试沙箱，Premium 的调试包和发布包各自独立安装。
 val syntheticAndroidMaterials = providers.gradleProperty("dart-defines").orNull
     ?.split(",")?.map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
     ?.contains("UBAA_SYNTHETIC_ANDROID_MATERIALS=true") == true
@@ -114,11 +114,10 @@ android {
 
     buildTypes {
         debug {
-            if (syntheticAndroidMaterials) {
-                applicationIdSuffix = ".synthetic.materials"
-            }
+            applicationIdSuffix = if (syntheticAndroidMaterials) ".synthetic.materials" else ".premium.debug"
         }
         release {
+            applicationIdSuffix = ".premium"
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
