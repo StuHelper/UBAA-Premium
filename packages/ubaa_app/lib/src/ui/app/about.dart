@@ -319,7 +319,7 @@ class _AboutViewState extends State<AboutView> {
                 ListTile(
                   enabled: !opening,
                   leading: Icon(
-                    link == AppLink.project
+                    link == AppLink.premiumProject
                         ? Icons.code
                         : Icons.feedback_outlined,
                   ),

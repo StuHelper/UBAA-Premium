@@ -48,25 +48,24 @@ void main() {
     expect(clipboard, 'https://github.com/BUAASubnet/UBAA/issues');
   });
 
-  testWidgets('关于离开后迟到外链失败不弹回旧页且在途不重复打开', (tester) async {
+  testWidgets('关于页打开 Premium 仓库，在途不重复打开且离开后不弹回旧页', (tester) async {
     final pending = Completer<bool>();
-    var calls = 0;
+    final opened = <String>[];
     await _mount(
       tester,
-      open: (_) {
-        calls++;
+      open: (link) {
+        opened.add(link.url);
         return pending.future;
       },
     );
     await _open(tester);
-    await tester.ensureVisible(find.text(AppLink.project.label));
-    await tester.tap(find.text(AppLink.project.label));
+    final project = find.text('开源项目（GitHub）');
+    await tester.ensureVisible(project);
+    await tester.tap(project);
     await tester.pump();
     expect(
       tester
-          .widget<ListTile>(
-            find.widgetWithText(ListTile, AppLink.project.label),
-          )
+          .widget<ListTile>(find.widgetWithText(ListTile, '开源项目（GitHub）'))
           .enabled,
       isFalse,
     );
@@ -75,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
     pending.complete(false);
     await tester.pumpAndSettle();
-    expect(calls, 1);
+    expect(opened, ['https://github.com/StuHelper/UBAA-Premium']);
     expect(find.text('链接未能打开'), findsNothing);
     expect(find.text('关于'), findsNothing);
     expect(tester.takeException(), isNull);
