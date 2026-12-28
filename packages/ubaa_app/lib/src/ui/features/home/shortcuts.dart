@@ -66,6 +66,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
   required AccountScope scope,
   required ValueChanged<FeatureId> onFeatureTap,
   required ValueChanged<ShellUtility> onOpenUtility,
+  bool hasCampusCard = false,
   bool hasCloudPrint = false,
   bool hasDormitory = false,
   bool hasFinance = false,
@@ -83,6 +84,7 @@ List<HomeShortcutItem> buildHomeShortcutOptions({
       ),
   for (final utility in ShellUtility.visibleCampusServices(
     scope: scope,
+    campusCard: hasCampusCard,
     cloudPrint: hasCloudPrint,
     dormitory: hasDormitory,
     finance: hasFinance,

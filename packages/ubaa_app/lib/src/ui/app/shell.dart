@@ -21,6 +21,7 @@ import '../features/bykc/page.dart'
 import '../features/bykc/supplement.dart'
     show BykcCourseImageLoader, BykcCourseImageSaver;
 import '../features/bykc/write_coordinator.dart';
+import '../features/campus_card/home.dart';
 import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/page.dart' show CgyyOrderDetailPage, CgyyPage, CgyyTab;
 import '../features/classroom/page.dart' show ClassroomPage;
@@ -146,6 +147,9 @@ abstract interface class UbaaShellHost {
   CloudPrintAccess? get cloudPrintService;
 
   CampusAccountService? get campusAccountService;
+  CampusCardService? get campusCardService;
+  Future<CampusCardSettings?> readCampusCardSettings();
+  Future<void> saveCampusCardSettings(CampusCardSettings settings);
   ValueListenable<CampusAccountOverview>? get campusOverview;
   ValueChanged<bool>? get onCampusVisibilityChanged;
   IhomeService? get ihomeService;
@@ -477,6 +481,31 @@ class _UbaaMainShellState extends WidgetNavigationState {
     }
   }
 
+  late final _campusCard = CampusCardHome(
+    changed: () => _updateShell(() {}),
+    readSettings: () => _host.readCampusCardSettings(),
+    saveSettings: (value) => _host.saveCampusCardSettings(value),
+  );
+
+  bool get _hasCampusCard =>
+      _hasWriteCommands && _host.campusCardService != null;
+
+  void _bindCampusCard({bool reset = false, bool accountChanged = false}) =>
+      _campusCard.bind(
+        service: _hasWriteCommands && !_host.connecting
+            ? _host.campusCardService
+            : null,
+        // 校区尚未识别时，门户查询本身也可能识别出杭州并返回易通一卡通余额。
+        portal:
+            _accountScope.effectiveCampus == CampusArea.beijing &&
+                (_accountScope.campusPreference != CampusPreference.auto ||
+                    _accountScope.detectedCampus != null)
+            ? _host.campusAccountService
+            : null,
+        reset: reset,
+        accountChanged: accountChanged,
+      );
+
   late final _campusLoader = CampusAccountLoader(
     service: _host.campusAccountService,
     now: () => (_host.homeClock ?? clock).now(),
@@ -545,6 +574,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _updateCampusArea();
+    _bindCampusCard();
   }
 
   @override
@@ -575,6 +605,13 @@ class _UbaaMainShellState extends WidgetNavigationState {
     if (!identical(oldWidget.host.bhpanService, _host.bhpanService)) {
       _bhpanModalScope.value++;
     }
+    _bindCampusCard(
+      reset:
+          contentChanged ||
+          oldWidget.host.localPreferencesRevision !=
+              _host.localPreferencesRevision,
+      accountChanged: accountChanged,
+    );
     final oldCampus = oldWidget.host.campusAccountService;
     final campusChanged =
         contentChanged || !identical(oldCampus, _host.campusAccountService);
@@ -626,6 +663,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _disposeNavObservers();
     _ygdkSchedule.dispose();
     _campusLoader.dispose();
+    _campusCard.dispose();
     _bhpanModalScope.value++;
     _bhpanModalScope.dispose();
     _bhpanBack.dispose();

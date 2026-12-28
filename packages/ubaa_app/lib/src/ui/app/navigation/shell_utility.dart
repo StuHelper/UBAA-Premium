@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
 import '../../features/bhpan/view.dart';
+import '../../features/campus_card/home.dart';
+import '../../features/campus_card/view.dart';
 import '../../features/cloud_print/access.dart';
 import '../../features/cloud_print/view.dart';
 import '../../features/dormitory/view.dart';
@@ -39,6 +41,15 @@ enum ShellUtility {
   settings('设置'),
   dataPrivacy('数据与隐私'),
   about('关于'),
+  campusCard(
+    '校园卡充值',
+    wireName: 'campus_card',
+    campusEntry: ShellUtilityEntry(
+      shortTitle: '校园卡',
+      icon: Icons.credit_card_rounded,
+      description: '使用航财通已绑定的数字人民币钱包充值',
+    ),
+  ),
   bhpan(
     '云盘',
     wireName: 'bhpan',
@@ -125,6 +136,7 @@ enum ShellUtility {
 
   /// 校园页与首页快捷入口共享的校园服务顺序。
   static const campusServices = <ShellUtility>[
+    campusCard,
     mail,
     ihome,
     repair,
@@ -138,6 +150,7 @@ enum ShellUtility {
   /// 当前账号作用域与可用服务开关下，返回有序的校园服务入口列表。
   static List<ShellUtility> visibleCampusServices({
     required AccountScope scope,
+    bool campusCard = false,
     bool cloudPrint = false,
     bool dormitory = false,
     bool finance = false,
@@ -145,6 +158,7 @@ enum ShellUtility {
     bool repair = false,
   }) {
     bool enabled(ShellUtility utility) => switch (utility) {
+      ShellUtility.campusCard => campusCard,
       ShellUtility.cloudPrint => cloudPrint,
       ShellUtility.dormitory => dormitory,
       ShellUtility.finance => finance,
@@ -180,6 +194,7 @@ class UiShellUtilityBody extends StatelessWidget {
     required this.connecting,
     required this.bhpanBack,
     required this.bhpanAccess,
+    required this.campusCard,
     required this.cloudPrintAccess,
     required this.ihomeService,
     this.mailAccess,
@@ -200,6 +215,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final bool connecting;
   final BhpanBackHandle bhpanBack;
   final BhpanAccess bhpanAccess;
+  final CampusCardHome campusCard;
   final CloudPrintAccess? cloudPrintAccess;
   final IhomeService? ihomeService;
   final MailAccess? mailAccess;
@@ -215,6 +231,10 @@ class UiShellUtilityBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (page) {
+    ShellUtility.campusCard => CampusCardView(
+      key: ValueKey((scopeKey, campusCard.generation.value)),
+      card: campusCard,
+    ),
     ShellUtility.cloudPrint => CloudPrintView(
       key: ValueKey(scopeKey),
       access: cloudPrintAccess,

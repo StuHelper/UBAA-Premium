@@ -76,6 +76,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       _host.ygdkPickPhoto != null;
 
   bool get _writeBusy =>
+      _campusCard.paying ||
       _directWriteActive != null ||
       _bykcWriteActive != null ||
       _repairWriteActive;

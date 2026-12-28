@@ -308,6 +308,7 @@ void main() {
 
   testWidgets('ShellUtility 校园服务元数据与学段过滤在校园页与首页快捷入口保持一致', (tester) async {
     const allServices = (
+      campusCard: true,
       cloudPrint: true,
       dormitory: true,
       finance: true,
@@ -327,6 +328,7 @@ void main() {
       scope: undergrad,
       onFeatureTap: (_) {},
       onOpenUtility: (_) {},
+      hasCampusCard: allServices.campusCard,
       hasCloudPrint: allServices.cloudPrint,
       hasDormitory: allServices.dormitory,
       hasFinance: allServices.finance,
@@ -337,6 +339,7 @@ void main() {
       scope: grad,
       onFeatureTap: (_) {},
       onOpenUtility: (_) {},
+      hasCampusCard: allServices.campusCard,
       hasCloudPrint: allServices.cloudPrint,
       hasDormitory: allServices.dormitory,
       hasFinance: allServices.finance,
@@ -369,6 +372,7 @@ void main() {
           .map((item) => item.id)
           .toList(),
       const [
+        'campus_card',
         'mail',
         'ihome',
         'repair',

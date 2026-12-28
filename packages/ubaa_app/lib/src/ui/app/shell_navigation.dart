@@ -500,6 +500,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             recordDeliveryFailure: _host.recordBhpanDeliveryFailure,
             runWrite: _hasWriteCommands ? _runBhpanWrite : null,
           ),
+          campusCard: _campusCard,
           cloudPrintAccess: _host.cloudPrintService,
           ihomeService: _host.ihomeService,
           mailAccess: _host.mailAccess,
@@ -662,6 +663,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       homeClock: _host.homeClock,
       recentFeatures: _recentFeatures,
       ygdkReminderEnabled: _effectiveReminder?.enabled ?? true,
+      campusCardReminder: _campusCard.reminder(
+        () => _openUtility(ShellUtility.campusCard),
+      ),
       state: state,
       visible: _atActiveRoot && _selectedIndex == 0 && !_writeBusy,
       onTodoTap: _openHomeTodo,
@@ -677,6 +681,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           scope: scope,
           onFeatureTap: _openFeatureList,
           onOpenUtility: _openUtility,
+          hasCampusCard: _hasCampusCard,
           hasCloudPrint: _host.cloudPrintService != null,
           hasDormitory: _host.dormitoryRead != null,
           hasFinance: _host.financeService != null,
@@ -706,6 +711,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onFeatureTap: _openFeatureList,
       onOpenUtility: _openUtility,
       services: (
+        campusCard: _hasCampusCard,
         cloudPrint: _host.cloudPrintService != null,
         dormitory: _host.dormitoryRead != null,
         finance: _host.financeService != null,
@@ -804,8 +810,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   /// 标题栏按钮与快捷键走首页自身的刷新，补充来源一起重读。
-  Future<void> _refreshHome() =>
-      _joinRefresh(UiDestination.home, _host.onRefreshHome ?? _host.refresh);
+  Future<void> _refreshHome() => _joinRefresh(UiDestination.home, () async {
+    await Future.wait([
+      (_host.onRefreshHome ?? _host.refresh)(),
+      _campusCard.refresh(),
+    ]);
+  });
 
   Future<void> _importAgendaSchedule() => importAgendaSchedule(
     context,

@@ -45,6 +45,7 @@ class HomeView extends StatefulWidget {
     this.onViewAllTodos,
     this.recentFeatures = const [],
     this.ygdkReminderEnabled = true,
+    this.campusCardReminder,
     this.shortcuts,
     this.onPullRefresh,
   });
@@ -65,6 +66,7 @@ class HomeView extends StatefulWidget {
   final Clock? homeClock;
   final List<FeatureId> recentFeatures;
   final bool ygdkReminderEnabled;
+  final Widget? campusCardReminder;
   final ({
     String? savedRaw,
     List<HomeShortcutItem> available,
@@ -485,16 +487,21 @@ class HomeViewState extends State<HomeView> {
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
           alignment: Alignment.topCenter,
-          child: _buildTodoBody(
-            campusNow: campusNow,
-            tasks: tasks,
-            preview: preview,
-            limit: limit,
-            loading: loading,
-            hasFailed: hasFailed,
-            retryLabel: retryLabel,
-            onRetryAction: retryAction,
-            onErrorDetails: todoErrorDetails,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              if (tasks.isNotEmpty || widget.campusCardReminder != null)
+                _buildTodoList(tasks, preview, limit, campusNow),
+              if (tasks.isEmpty)
+                ?_buildTodoStatus(
+                  loading: showingTodoSkeleton,
+                  hasFailed: hasFailed,
+                  retryLabel: retryLabel,
+                  onRetryAction: retryAction,
+                  onErrorDetails: todoErrorDetails,
+                ),
+            ],
           ),
         ),
         if (hasFailed && (tasks.isNotEmpty || _hasConfirmedEmptyCache))
@@ -516,21 +523,14 @@ class HomeViewState extends State<HomeView> {
   bool get _hasConfirmedEmptyCache =>
       widget.state.hasCachedTodos && widget.state.todos.isEmpty;
 
-  Widget _buildTodoBody({
-    required DateTime campusNow,
-    required List<HomeTodo> tasks,
-    required List<(HomeTodo, int)> preview,
-    required int limit,
+  Widget? _buildTodoStatus({
     required bool loading,
     required bool hasFailed,
     required String retryLabel,
     required VoidCallback onRetryAction,
     required VoidCallback? onErrorDetails,
   }) {
-    if (tasks.isNotEmpty) {
-      return _buildTodoList(tasks, preview, limit, campusNow);
-    }
-    if (!widget.state.projected || loading) {
+    if (loading) {
       return const LoadingPlaceholder(
         key: ValueKey('home-todos-skeleton'),
         compact: true,
@@ -555,6 +555,7 @@ class HomeViewState extends State<HomeView> {
         ),
       );
     }
+    if (widget.campusCardReminder != null) return null;
     return const Card(
       key: ValueKey('home-todos-empty'),
       child: Padding(padding: EdgeInsets.all(16), child: Text('当前没有待办')),
@@ -597,6 +598,7 @@ class HomeViewState extends State<HomeView> {
                     ? () => _refreshSignin(task)
                     : null,
               ),
+            ?widget.campusCardReminder,
           ],
         ),
         if (hiddenCount > 0) ...[
@@ -620,6 +622,7 @@ Widget uiBuildCampusTab({
   required ValueChanged<FeatureId> onFeatureTap,
   required ValueChanged<ShellUtility> onOpenUtility,
   required ({
+    bool campusCard,
     bool cloudPrint,
     bool dormitory,
     bool finance,
@@ -630,6 +633,7 @@ Widget uiBuildCampusTab({
 }) => FeatureGridView(
   utilities: ShellUtility.visibleCampusServices(
     scope: scope,
+    campusCard: services.campusCard,
     cloudPrint: services.cloudPrint,
     dormitory: services.dormitory,
     finance: services.finance,
