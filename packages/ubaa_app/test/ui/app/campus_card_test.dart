@@ -15,6 +15,7 @@ const _quick = CampusCardSettings(
 
 class _Portal implements CampusAccountService {
   String? balance = '9.99';
+  CampusArea? onlineCardCampus = CampusArea.beijing;
   int reads = 0;
   Completer<void>? gate;
 
@@ -24,6 +25,7 @@ class _Portal implements CampusAccountService {
     await gate?.future;
     final at = DateTime.utc(2026, 11, 13);
     return CampusMetrics(
+      onlineCardCampus: onlineCardCampus,
       cardBalance: switch (balance) {
         final String amount => CampusMetricValue(
           CampusAmount(value: amount, unit: '元'),
@@ -193,6 +195,22 @@ void main() {
     expect(portal.reads, 3);
     expect(quickPay, findsNothing);
     expect(payments.balanceReads, 0);
+    expect(payments.submitted, isEmpty);
+  });
+
+  testWidgets('北京账户刷新时返回缓存或改判杭州，低余额不能触发快捷充值', (tester) async {
+    final portal = _Portal();
+    final payments = _Payments();
+    final quickPay = find.widgetWithText(FilledButton, '充值 ¥50');
+    await _open(tester, portal, payments);
+    expect(quickPay, findsOneWidget);
+    for (final source in [null, CampusArea.hangzhou]) {
+      portal.onlineCardCampus = source;
+      await tester.tap(find.byTooltip('刷新'));
+      await tester.pumpAndSettle();
+      expect(quickPay, findsNothing);
+    }
+    expect(portal.reads, 3);
     expect(payments.submitted, isEmpty);
   });
 

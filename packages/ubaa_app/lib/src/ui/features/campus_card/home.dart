@@ -101,6 +101,8 @@ class CampusCardHome {
   Future<int?> _readBalance(CampusAccountService portal) async {
     try {
       final metrics = await portal.metrics();
+      // 本次门户查询可能改判校区，也可能用缓存填补单项超时。
+      if (metrics.onlineCardCampus != CampusArea.beijing) return null;
       if (metrics.cardBalance case CampusMetricValue<CampusAmount>(
         :final value,
       ) when value.unit.isEmpty || value.unit == '元') {

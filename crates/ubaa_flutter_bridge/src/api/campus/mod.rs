@@ -2,7 +2,7 @@
 use crate::api::client::BridgeErrorCode;
 use crate::api::client::{BridgeClient, BridgeError};
 use crate::api::mirrors::{
-    AccountScope, CampusAmount, CampusPreference, NetworkUsage, PortalProfile,
+    AccountScope, CampusAmount, CampusArea, CampusPreference, NetworkUsage, PortalProfile,
 };
 use crate::api::read::{BridgeReadMeta, BridgeReadMode};
 use ubaa_core::facade as domain;
@@ -89,6 +89,8 @@ impl From<domain::CampusMetric<u64>> for BridgeCampusCountMetric {
 pub struct BridgeCampusMetrics {
     pub network_balance: BridgeCampusAmountMetric,
     pub card_balance: BridgeCampusAmountMetric,
+    /// 本次在线余额的实际来源。缓存中的余额只供展示，没有在线来源。
+    pub online_card_campus: Option<CampusArea>,
     pub unread_mail: BridgeCampusCountMetric,
     pub borrowed_books: BridgeCampusCountMetric,
     pub cloud_storage_remaining: BridgeCampusAmountMetric,
@@ -99,6 +101,7 @@ impl From<domain::CampusMetrics> for BridgeCampusMetrics {
         Self {
             network_balance: v.network_balance.into(),
             card_balance: v.card_balance.into(),
+            online_card_campus: v.online_card_campus,
             unread_mail: v.unread_mail.into(),
             borrowed_books: v.borrowed_books.into(),
             cloud_storage_remaining: v.cloud_storage_remaining.into(),
@@ -244,6 +247,7 @@ impl From<domain::CachedCampusMetrics> for BridgeCampusMetrics {
         Self {
             network_balance: cached_amount(v.network_balance),
             card_balance: cached_amount(v.card_balance),
+            online_card_campus: None,
             unread_mail: cached_count(v.unread_mail),
             borrowed_books: cached_count(v.borrowed_books),
             cloud_storage_remaining: cached_amount(v.cloud_storage_remaining),
@@ -278,6 +282,7 @@ fn merged_metrics(
     BridgeCampusMetrics {
         network_balance: merge(online.network_balance, snapshot.network_balance).into(),
         card_balance: merge(online.card_balance, snapshot.card_balance).into(),
+        online_card_campus: online.online_card_campus,
         unread_mail: merge(online.unread_mail, snapshot.unread_mail).into(),
         borrowed_books: merge(online.borrowed_books, snapshot.borrowed_books).into(),
         cloud_storage_remaining: merge(
@@ -291,7 +296,6 @@ fn merged_metrics(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::mirrors::CampusArea;
 
     #[tokio::test]
     async fn account_scope_projects_campus_preference_and_rejects_disposed_clients() {
@@ -351,6 +355,7 @@ mod tests {
             "网费余额暂不可用",
         );
         let metrics = BridgeCampusMetrics::from(domain::CampusMetrics {
+            online_card_campus: Some(CampusArea::Beijing),
             network_balance: domain::CampusMetric::Failure {
                 error: failure,
                 fetched_at: 2,
@@ -401,6 +406,7 @@ mod tests {
             }
         }
         let online = domain::CampusMetrics {
+            online_card_campus: Some(CampusArea::Beijing),
             network_balance: failure(domain::ErrorCode::NetworkError),
             card_balance: domain::CampusMetric::Success {
                 value: amount("6.17"),
@@ -424,7 +430,26 @@ mod tests {
             }),
             ..Default::default()
         };
+        let mut missed = online.clone();
+        missed.card_balance = failure(domain::ErrorCode::Timeout);
+        missed.online_card_campus = None;
+        let previous = domain::CachedCampusMetrics {
+            card_balance: Some(domain::CachedCampusItem {
+                value: amount("0.50"),
+                fetched_at: 10,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            BridgeCampusMetrics::from(previous.clone()).online_card_campus,
+            None
+        );
+        let fallback = merged_metrics(missed, previous);
+        assert_eq!(fallback.card_balance.value.unwrap().value, "0.50");
+        assert_eq!(fallback.online_card_campus, None);
+
         let merged = merged_metrics(online, snapshot);
+        assert_eq!(merged.online_card_campus, Some(CampusArea::Beijing));
         let fee = merged.network_balance.value.expect("网费显示旧值");
         assert_eq!(fee.value, "10.66");
         assert_eq!(merged.network_balance.fetched_at, 10);

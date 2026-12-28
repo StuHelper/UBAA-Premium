@@ -115,6 +115,7 @@ T diagnosePartial<T>(
     return CampusMetrics(
           networkBalance: metric(value.networkBalance),
           cardBalance: metric(value.cardBalance),
+          onlineCardCampus: value.onlineCardCampus,
           unreadMail: metric(value.unreadMail),
           borrowedBooks: metric(value.borrowedBooks),
           cloudStorageRemaining: metric(value.cloudStorageRemaining),

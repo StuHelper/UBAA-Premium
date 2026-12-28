@@ -169,6 +169,7 @@ InitializationFailure mapBridgeInitFailure(rust.InitializationFailure f) =>
 CampusMetrics mapBridgeCampusMetrics(BridgeCampusMetrics raw) => CampusMetrics(
   networkBalance: _amountMetric(raw.networkBalance),
   cardBalance: _amountMetric(raw.cardBalance),
+  onlineCardCampus: raw.onlineCardCampus,
   unreadMail: _countMetric(raw.unreadMail),
   borrowedBooks: _countMetric(raw.borrowedBooks),
   cloudStorageRemaining: _amountMetric(raw.cloudStorageRemaining),

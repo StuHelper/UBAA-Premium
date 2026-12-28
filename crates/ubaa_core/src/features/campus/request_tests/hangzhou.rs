@@ -46,7 +46,15 @@ fn 杭州校区学生校园卡只读易通余额且不请求北京余额() {
             details("fixture-cloud-id", json!("80"), "G"),
         ];
         let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
+        assert_eq!(
+            client.effective_campus(),
+            crate::domain::CampusArea::Beijing
+        );
         let metrics = super::super::super::get_metrics(&mut client).await.unwrap();
+        assert_eq!(
+            metrics.online_card_campus,
+            Some(crate::domain::CampusArea::Hangzhou)
+        );
         assert!(
             matches!(&metrics.card_balance, CampusMetric::Success { value, .. } if value.value == "15.00" && value.unit == "元")
         );
@@ -92,6 +100,7 @@ fn 杭州校园卡和网费在webvpn或校外只标记本项不可用() {
         ];
         let (mut client, scenario, _) = runtime(ConnectionMode::WebVpn, steps);
         let metrics = super::super::super::get_metrics(&mut client).await.unwrap();
+        assert_eq!(metrics.online_card_campus, None);
         assert!(
             matches!(&metrics.card_balance, CampusMetric::Failure { error, .. } if error.message.contains("直连"))
         );

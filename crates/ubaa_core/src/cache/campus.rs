@@ -118,6 +118,7 @@ mod tests {
     fn metrics(at: i64, fee: CampusMetric<CampusAmount>) -> CampusMetrics {
         CampusMetrics {
             network_balance: fee,
+            online_card_campus: Some(crate::domain::CampusArea::Beijing),
             card_balance: CampusMetric::Success {
                 value: amount("0"),
                 fetched_at: at,

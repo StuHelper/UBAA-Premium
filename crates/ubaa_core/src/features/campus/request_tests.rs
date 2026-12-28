@@ -224,6 +224,10 @@ fn 五项读取动态id支持单项失败及校园卡回退() {
             ];
             let (mut client, scenario, _) = runtime(mode, steps);
             let result = super::super::get_metrics(&mut client).await.unwrap();
+            assert_eq!(
+                result.online_card_campus,
+                Some(crate::domain::CampusArea::Beijing)
+            );
             assert!(matches!(result.unread_mail, CampusMetric::Failure { .. }));
             assert!(matches!(
                 result.borrowed_books,

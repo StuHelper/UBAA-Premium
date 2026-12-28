@@ -54,6 +54,9 @@ pub enum CampusMetric<T> {
 pub struct CampusMetrics {
     pub network_balance: CampusMetric<CampusAmount>,
     pub card_balance: CampusMetric<CampusAmount>,
+    /// 本次在线成功读取的卡余额所属校区。失败或从历史记录恢复时不得用于快捷充值。
+    #[serde(skip)]
+    pub online_card_campus: Option<CampusArea>,
     pub unread_mail: CampusMetric<u64>,
     pub borrowed_books: CampusMetric<u64>,
     pub cloud_storage_remaining: CampusMetric<CampusAmount>,

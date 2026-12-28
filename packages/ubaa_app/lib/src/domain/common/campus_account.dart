@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart'
-    show CampusAmount, NetworkUsage, PortalProfile;
+    show CampusAmount, CampusArea, NetworkUsage, PortalProfile;
 
 import 'error.dart' show UbaaErrorCode, UiError;
 
@@ -50,6 +50,7 @@ class CampusMetrics {
   const CampusMetrics({
     required this.networkBalance,
     required this.cardBalance,
+    this.onlineCardCampus,
     required this.unreadMail,
     required this.borrowedBooks,
     required this.cloudStorageRemaining,
@@ -58,6 +59,9 @@ class CampusMetrics {
   // 本地快照可能缺少从未成功取得的项，此时为 null。
   final CampusMetric<CampusAmount>? networkBalance;
   final CampusMetric<CampusAmount>? cardBalance;
+
+  /// 只有本次在线读取成功才有来源校区。缓存余额只用于展示。
+  final CampusArea? onlineCardCampus;
   final CampusMetric<int>? unreadMail;
   final CampusMetric<int>? borrowedBooks;
   final CampusMetric<CampusAmount>? cloudStorageRemaining;
