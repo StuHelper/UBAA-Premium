@@ -1,11 +1,10 @@
 """Premium 的发包入口不能复用原版身份，也不能把上游同步变成一次发布。"""
 import hashlib
-from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree
 
@@ -17,7 +16,23 @@ ANDROID = ROOT / 'apps/ubaa_flutter/android/app'
 NS = '{http://schemas.android.com/apk/res/android}'
 
 
+def apk_workflow():
+    return yaml.load((ROOT / '.github/workflows/premium-apk.yml').read_text(), Loader=yaml.BaseLoader)
+
+
 class PremiumReleaseTest(unittest.TestCase):
+    def test_dev接收推送和目标为dev的PR并在本仓库执行夜间验收(self):
+        workflows = ROOT / '.github/workflows'
+        dev = yaml.load((workflows / 'dev.yml').read_text(), Loader=yaml.BaseLoader)
+        for event in ('push', 'pull_request'):
+            self.assertIn('dev', dev['on'][event]['branches'])
+        nightly = yaml.load((workflows / 'dev-nightly.yml').read_text(), Loader=yaml.BaseLoader)
+        self.assertIn('schedule', nightly['on'])
+        self.assertEqual(nightly['permissions'], {'contents': 'read', 'actions': 'read'})
+        verify = nightly['jobs']['verify']
+        self.assertEqual(verify['uses'], 'StuHelper/UBAA-Premium/.github/workflows/ci.yml@dev')
+        self.assertEqual(verify['with']['checkout_ref'], '${{ needs.prepare.outputs.sha }}')
+
     def test_启动器区分普通版并支持两种图标(self):
         app = ElementTree.parse(ANDROID / 'src/main/AndroidManifest.xml').find('application')
         self.assertEqual(app.get(NS + 'label'), 'UBAA Premium')
@@ -35,14 +50,15 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertEqual(wordmark.get(NS + 'tint'), '@color/premium_gold')
 
     def test_只在手动选择增强版主线时签名并按需发布(self):
-        workflow = yaml.load((ROOT / '.github/workflows/premium-apk.yml').read_text(), Loader=yaml.BaseLoader)
+        workflow = apk_workflow()
         self.assertEqual(list(workflow['on']), ['workflow_dispatch'])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'install', 'publish'})
         install = workflow['jobs']['install']
         build, sign, publish = (workflow['jobs'][name] for name in ('build', 'sign', 'publish'))
         self.assertEqual(build['if'], "github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'")
-        self.assertNotIn('secrets.', str(build))
+        for job in (build, install, publish):
+            self.assertNotIn('environment', job)
         for previous, job, source in [('build', build, sign), ('sign', sign, install), ('sign', sign, publish)]:
             upload = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/upload-artifact@'))
             download = next(step for step in source['steps'] if step.get('uses', '').startswith('actions/download-artifact@'))
@@ -50,27 +66,33 @@ class PremiumReleaseTest(unittest.TestCase):
             self.assertEqual(download['with']['artifact-ids'], '${{ needs.' + previous + '.outputs.artifact }}')
         self.assertEqual(sign['needs'], 'build')
         self.assertEqual(sign['environment'], 'premium-android')
-        self.assertEqual(set(re.findall(r'secrets\.(\w+)', str(workflow))),
-                         {'PREMIUM_ANDROID_KEYSTORE_BASE64', 'PREMIUM_ANDROID_STORE_PASSWORD'})
+        bindings = [
+            (name, node.get('id'), key, value)
+            for name, job in [('workflow', workflow), *workflow['jobs'].items()]
+            for node in [job, *job.get('steps', [])]
+            for key, value in node.get('env', {}).items()
+            if 'secrets.' in value
+        ]
+        self.assertCountEqual(bindings, [
+            ('sign', 'sign', key, '${{ secrets.' + key + ' }}')
+            for key in ('PREMIUM_ANDROID_KEYSTORE_BASE64', 'PREMIUM_ANDROID_STORE_PASSWORD')
+        ])
         self.assertEqual(install['needs'], 'sign')
         self.assertEqual(install.get('strategy', {}).get('matrix', {}).get('api'), ['30', '36', '37.0'])
-        self.assertEqual(install['steps'][-1]['env']['ANDROID_TEST_API'], '${{ matrix.api }}')
-        self.assertNotIn('environment', install)
-        self.assertNotIn('secrets.', str(install))
-        self.assertIn('premium-install.sh', str(install))
+        check = next(step['env'] for step in install['steps'] if 'ANDROID_TEST_API' in step.get('env', {}))
+        self.assertEqual(check['ANDROID_TEST_API'], '${{ matrix.api }}')
+        self.assertEqual(check['APK'], '${{ needs.sign.outputs.filename }}')
+        self.assertEqual(check['BUILD'], '${{ needs.sign.outputs.build }}')
         self.assertEqual(set(publish['needs']), {'sign', 'install'})
         self.assertEqual(publish['if'], 'inputs.publish')
         self.assertEqual(publish['permissions'], {'contents': 'write'})
-        self.assertNotIn('secrets.', str(publish))
-        self.assertIn('gh release create', str(publish))
-        self.assertIn('--latest', str(publish))
-        self.assertIn('arm64-v8a', str(publish))
-        self.assertNotIn('通用安装包', str(publish))
-        self.assertNotRegex(str(workflow), r'release-production|scripts/(server|release/stores)/|appgallery|app-store')
+        release = next(step['env'] for step in publish['steps'] if 'TAG' in step.get('env', {}))
+        self.assertEqual(release['TAG'], '${{ needs.sign.outputs.tag }}')
+        self.assertEqual(release['APK'], '${{ needs.sign.outputs.filename }}')
 
     def test_只发布签名APK且等长损坏时停止发布(self):
-        workflow = yaml.load((ROOT / '.github/workflows/premium-apk.yml').read_text(), Loader=yaml.BaseLoader)
-        publish = workflow['jobs']['publish']['steps'][-1]['run']
+        steps = apk_workflow()['jobs']['publish']['steps']
+        publish = next(step['run'] for step in steps if 'TAG' in step.get('env', {}))
         with tempfile.TemporaryDirectory() as folder:
             apk = Path(folder) / 'UBAA-Premium-2.3.0-r1-arm64-v8a.apk'
             apk.write_bytes(b'abc')
@@ -78,27 +100,35 @@ class PremiumReleaseTest(unittest.TestCase):
             apk.with_suffix('.apk.sha256').write_text(f'{digest}  {apk.name}\n')
             env = {'PATH': '/usr/bin:/bin', 'APK': apk.name, 'TAG': 'v2.3.0-r1',
                    'GITHUB_REPOSITORY': 'StuHelper/UBAA-Premium', 'GITHUB_SHA': 'c' * 40}
+            calls = Path(folder) / 'gh.args'
+
             def dry_run():
-                command = 'gh() { echo "$*"; cat; }\n' + publish
+                command = 'gh() { printf "%s\\0" "$@" >> gh.args; }\n' + publish
                 return subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=folder, env=env,
-                                      capture_output=True, text=True, input='', timeout=5)
+                                      check=False, capture_output=True, text=True, input='', timeout=5)
             result = dry_run()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(f"release create {env['TAG']} {apk.name} --repo", result.stdout)
-            self.assertNotIn('.sha256', result.stdout.lower())
-            self.assertNotIn('sha-256', result.stdout.lower())
-            self.assertNotIn(digest, result.stdout)
+            args = calls.read_text().removesuffix('\0').split('\0')
+            self.assertEqual(args[:2], ['release', 'create'])
+            self.assertIn(env['TAG'], args)
+            attachments = {file.name for file in apk.parent.iterdir() if file != calls}
+            self.assertEqual([arg for arg in args if arg in attachments], [apk.name])
+            self.assertEqual(args[args.index('--repo') + 1], env['GITHUB_REPOSITORY'])
+            self.assertEqual(args[args.index('--target') + 1], env['GITHUB_SHA'])
+            self.assertIn('--latest', args)
+            self.assertNotIn(digest, calls.read_text())
+            calls.unlink()
             apk.write_bytes(b'a\x00c')
             corrupt = dry_run()
             self.assertNotEqual(corrupt.returncode, 0)
-            self.assertNotIn('release create', corrupt.stdout)
+            self.assertFalse(calls.exists())
 
     def test_首发完全对齐上游版本和构建号(self):
         from scripts.release.premium_apk import release_info
-        config = {'version': '2.3.0', 'build_number': 2300}
+        config = {'version': '2.4.0', 'build_number': 2401}
         self.assertEqual(release_info(config, 0), {
-            'tag': 'v2.3.0', 'version': '2.3.0', 'build': '2300',
-            'filename': 'UBAA-Premium-2.3.0-arm64-v8a.apk',
+            'tag': 'v2.4.0', 'version': '2.4.0', 'build': '2401',
+            'filename': 'UBAA-Premium-2.4.0-arm64-v8a.apk',
         })
         for revision in (-1, 2_100_000_000):
             with self.assertRaises(ValueError):
@@ -125,6 +155,8 @@ class PremiumReleaseTest(unittest.TestCase):
         args, options = run.call_args
         self.assertEqual(args[0][:5], ['just', 'flutter', 'build', 'apk', '--release'])
         self.assertNotIn('--no-pub', args[0])
+        for key in ('UBAA_APP_SERVICE_URL', 'UBAA_DISTRIBUTION_CHANNEL'):
+            self.assertFalse(any(key in arg for arg in args[0]))
         self.assertIn('--build-number=2300', args[0])
         self.assertIn('--target-platform=android-arm64', args[0])
         self.assertEqual(options['env']['ANDROID_ABI'], 'arm64-v8a')
@@ -137,7 +169,8 @@ class PremiumReleaseTest(unittest.TestCase):
         badging = ("package: name='cn.edu.ubaa.premium' versionCode='2301' versionName='2.3.0'\n"
                    "application-label:'UBAA Premium'\nnative-code: 'arm64-v8a'\n")
         verify_identity(badging, info)
-        for invalid in (badging.replace('.premium', ''), badging.replace('2301', '2302'),
+        for invalid in (badging.replace('.premium', ''), badging.replace('.premium', '.premium.debug'),
+                        badging.replace('2301', '2302'),
                         badging.replace('2.3.0', '2.4.0'), badging.replace(' Premium', ''),
                         badging + 'application-debuggable\n',
                         badging.replace("arm64-v8a", "x86_64"),
@@ -169,71 +202,98 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertIn(premium_apk.SIGNING / 'release.p12', command)
         self.assertEqual(command[command.index('--ks-key-alias') + 1], 'ubaa-premium')
 
-    def test_拒绝在非模拟器环境运行安装校验(self):
-        script = ROOT / 'scripts/release/premium-install.sh'
-        result = subprocess.run(['bash', script, 'test.apk', '2301'], env={'PATH': '/usr/bin:/bin'},
-                                capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('GitHub', result.stderr)
 
-    def test_安装检查验证新装和保留数据升级并拦截错误构建号(self):
-        script = ROOT / 'scripts/release/premium-install.sh'
-        versions = (ROOT / 'scripts/tools/versions.env').read_text()
-        tools = re.search(r'^ANDROID_CMDLINE_TOOLS=(.+)$', versions, re.MULTILINE)[1]
-        self.assertGreaterEqual(int(tools.split('.')[0]), 20)
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            for name, body in {
-                'cmdline-tools/latest/bin/sdkmanager': 'echo "$*" > sdk-image',
-                f'cmdline-tools/{tools}/bin/avdmanager': '''
+class PremiumInstallTest(unittest.TestCase):
+    def setUp(self):
+        from scripts.lib.environment import read_values
+        self.tools = read_values(ROOT / 'scripts/tools/versions.env')['ANDROID_CMDLINE_TOOLS']
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for name, body in {
+            'cmdline-tools/latest/bin/sdkmanager': 'printf "%s\\n" "$@" > sdk-image',
+            f'cmdline-tools/{self.tools}/bin/avdmanager': '''
 read -r answer
 echo "target=android-${FAKE_TARGET:-$ANDROID_TEST_API}" > "$ANDROID_AVD_HOME/premium.ini"''',
-                'emulator/emulator': 'exec sleep 30',
-                'platform-tools/adb': '''
+            'emulator/emulator': '''
+echo "$FAKE_DIAGNOSTIC" >&2
+: > started
+if [ "$FAKE_BOOT" = crash ]; then exit 7; fi
+exec /bin/sleep 30''',
+            # 省去轮询间隔。模拟器进程用绝对路径调用真正的 sleep，直到退出清理。
+            'sleep': 'exit 0',
+            'platform-tools/adb': '''
 test "$1 $2" = "-s emulator-5554" || exit 1
 shift 2
-echo "$*" >> calls
 case "$*" in
-  "shell getprop sys.boot_completed") echo 1 ;;
+  "shell getprop sys.boot_completed") if [ -z "$FAKE_BOOT" ]; then echo 1; else echo 0; fi ;;
   "shell getprop ro.build.version.sdk") echo "${FAKE_SDK:-37}" ;;
   "shell getprop ro.product.cpu.abilist") echo x86_64,arm64-v8a ;;
   "shell dumpsys package cn.edu.ubaa.premium")
     echo "versionCode=2301 minSdk=24 targetSdk=37"
     echo "primaryCpuAbi=arm64-v8a" ;;
-  "shell pm path cn.edu.ubaa.premium"|"uninstall cn.edu.ubaa.premium"|install*) exit 0 ;;
+  "shell pm path cn.edu.ubaa.premium") exit 0 ;;
+  "uninstall cn.edu.ubaa.premium"|install*) { printf '%s\\0' "$@"; echo; } >> installs ;;
   *) exit 1 ;;
 esac''',
-            }.items():
-                binary = root / name
-                binary.parent.mkdir(parents=True, exist_ok=True)
-                binary.write_text('#!/bin/sh\n' + body + '\n')
-                binary.chmod(0o755)
-            (root / 'current.apk').touch()
-            (root / 'previous.apk').touch()
-            env = {'ANDROID_HOME': folder, 'RUNNER_TEMP': folder, 'PATH': '/usr/bin:/bin',
-                   'ANDROID_TEST_API': '37.0',
-                   'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
-            def check(build):
-                return subprocess.run(['bash', script, 'current.apk', build], cwd=root, env=env,
-                                      capture_output=True, text=True, timeout=10)
-            result = check('2301')
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('system-images;android-37.0;google_apis;x86_64', (root / 'sdk-image').read_text())
-            self.assertIn(f'cmdline-tools;{tools}', (root / 'sdk-image').read_text())
-            self.assertEqual((root / 'premium-avd/premium.ini').read_text().strip(), 'target=android-37.0')
-            installs = [line for line in (root / 'calls').read_text().splitlines() if line.startswith('install ')]
-            self.assertEqual(installs, ['install --no-streaming current.apk',
-                                        f'install --no-streaming {root}/previous.apk',
-                                        'install --no-streaming -r current.apk'])
-            self.assertNotEqual(check('2302').returncode, 0)
-            env['FAKE_TARGET'] = '0'
-            self.assertNotEqual(check('2301').returncode, 0)
-            del env['FAKE_TARGET']
-            env['ANDROID_TEST_API'] = '36'
-            self.assertNotEqual(check('2301').returncode, 0)
-            for api in ('30', '36'):
-                env.update(ANDROID_TEST_API=api, FAKE_SDK=api)
-                self.assertEqual(check('2301').returncode, 0)
+        }.items():
+            binary = self.root / name
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text('#!/bin/sh\n' + body + '\n')
+            binary.chmod(0o755)
+        (self.root / 'current.apk').touch()
+        (self.root / 'previous.apk').touch()
+
+    def check(self, build='2301', **overrides):
+        script = ROOT / 'scripts/release/premium-install.sh'
+        env = {'ANDROID_HOME': str(self.root), 'RUNNER_TEMP': str(self.root), 'PATH': f'{self.root}:/usr/bin:/bin',
+               'ANDROID_TEST_API': '37.0', 'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
+        return subprocess.run(['bash', script, 'current.apk', build], cwd=self.root, env=env | overrides,
+                              check=False, capture_output=True, text=True, timeout=10)
+
+    def test_拒绝在非托管环境运行安装校验(self):
+        for env in ({'GITHUB_ACTIONS': 'false'}, {'RUNNER_ENVIRONMENT': 'self-hosted'}):
+            with self.subTest(env=env):
+                self.assertNotEqual(self.check(**env).returncode, 0)
+                self.assertFalse((self.root / 'sdk-image').exists())
+
+    def test_模拟器启动失败或超时不安装也不泄露原始诊断(self):
+        for boot in ('crash', 'timeout'):
+            with self.subTest(boot=boot):
+                marker = f'synthetic-emulator-stderr-{boot}'
+                result = self.check(FAKE_BOOT=boot, FAKE_DIAGNOSTIC=marker)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue((self.root / 'started').is_file())
+                (self.root / 'started').unlink()
+                self.assertFalse((self.root / 'installs').exists())
+                self.assertTrue(result.stderr.strip())
+                self.assertNotIn(marker, result.stdout + result.stderr)
+                for path in self.root.rglob('*'):
+                    if path.is_file():
+                        self.assertNotIn(marker.encode(), path.read_bytes(), path.name)
+
+    def test_安装检查验证新装和保留数据升级并拦截错误构建号(self):
+        self.assertGreaterEqual(int(self.tools.split('.')[0]), 20)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        packages = (self.root / 'sdk-image').read_text().splitlines()
+        self.assertIn('system-images;android-37.0;google_apis;x86_64', packages)
+        self.assertIn(f'cmdline-tools;{self.tools}', packages)
+        operations = []
+        for line in (self.root / 'installs').read_text().splitlines():
+            action, *options, target = line.removesuffix('\0').split('\0')
+            operations.append((action, set(options), target))
+        self.assertEqual(operations, [
+            ('install', {'--no-streaming'}, 'current.apk'),
+            ('uninstall', set(), 'cn.edu.ubaa.premium'),
+            ('install', {'--no-streaming'}, str(self.root / 'previous.apk')),
+            ('install', {'--no-streaming', '-r'}, 'current.apk'),
+        ])
+        self.assertNotEqual(self.check('2302').returncode, 0)
+        self.assertNotEqual(self.check(FAKE_TARGET='0').returncode, 0)
+        self.assertNotEqual(self.check(ANDROID_TEST_API='36').returncode, 0)
+        for api in ('30', '36'):
+            self.assertEqual(self.check(ANDROID_TEST_API=api, FAKE_SDK=api).returncode, 0)
 
 
 if __name__ == '__main__':

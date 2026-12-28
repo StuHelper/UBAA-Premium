@@ -30,26 +30,14 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           use-cache: 'false'
-      - name: 准备 Android 构建组件
-        shell: bash
-        run: |
-          source scripts/tools/versions.env
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          set +o pipefail
-          yes | "$sdkmanager" --licenses >/dev/null
-          set -o pipefail
-          "$sdkmanager" "platforms;android-$ANDROID_API" "build-tools;$ANDROID_BUILD_TOOLS" \
-            "ndk;$ANDROID_NDK" "cmake;$ANDROID_CMAKE"
-      - name: 准备 Gradle Wrapper
-        working-directory: apps/ubaa_flutter/android
-        run: |
-          just flutter precache --android
-          wrapper="$UBAA_FLUTTER_HOME/bin/cache/artifacts/gradle_wrapper"
-          install -m 0755 "$wrapper/gradlew" gradlew
-          install -m 0644 "$wrapper/gradle/wrapper/gradle-wrapper.jar" gradle/wrapper/gradle-wrapper.jar
-          ./gradlew --version
+          precache: android
+      - uses: ./.github/actions/android_setup
+        with:
+          release: 'true'
       - name: 编译 arm64-v8a Release APK
         id: compile
+        env:
+          CARGO_BUILD_JOBS: '2'
         run: python3 scripts/release/premium_apk.py build
       - id: unsigned
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

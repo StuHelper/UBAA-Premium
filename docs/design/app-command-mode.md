@@ -2,62 +2,72 @@
 
 本文供实现桌面命令入口的开发者使用，说明统一 App 命令链路、输入输出、纯 `Auto` 软路由与各平台运行条件。产品行为见[桌面命令模式](desktop-shared-state.md)。
 
-文中 H1、H2 等编号是命令模式开发时的任务编号：H1 指共享账号与恢复服务，H2 指公共命令运行时与各平台入口单元，H3、H4 分别指命令库迁移和 `core-live` 迁出，用于对应决策记录与历史证据。
+账号与授权的取舍见 ADR 0012（已归档至 Git 历史），面向用户的命令示例见[桌面命令模式](../site/features/command.md)。
 
 ## 公共链路与模块责任
 
-原生入口保留 argv 和标准流，识别 GUI 或命令角色，然后将参数数组传给纯 Dart 命令入口。Rust 只解析一次，返回不透明计划及能力需求。Dart 按计划取得最少的目录、材料和账号能力，通过 `BridgeClient::open` / `open_account` 与 `CommandRuntime` 获取客户端句柄；Rust 执行一次命令尝试（直连 `CommandExecutor` 与 `Repository`），Dart 按规则处理认证过期或外部状态更新，最后由 Rust 统一渲染。
+三端都交付 `ubaa-cli`。从终端直接运行命令和通过 App 的 `--command` 分流，最终执行同一个 Rust 程序。命令不启动 Flutter Engine，不加载 Dart 或 FRB，也不占用 GUI 单实例锁。
 
 | 层 | 责任 |
 |---|---|
-| 原生 | 角色分流、标准流和信号、单调起点、消息循环、本进程强制收尾 |
-| 纯 Dart 命令运行时 | 最少能力初始化、账号绑定、一次恢复和重跑编排、普通关闭（严禁引入 Flutter/UI 闭合依赖，`D1-CLI`） |
-| `crates/ubaa_command` | 唯一 clap 命令树、计划、typed 输入、direct backend、单次执行、结果与 human/JSON 渲染、退出码 |
-| Bridge 命令适配器 | 在 Rust 内共享单槽 `Arc<UbaaClient>`（无 `ClientPool` 与 `barrier.write()`）与可选 `AgendaStore` |
-| Core facade | 纯 `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 直接写入 |
+| 桌面原生入口 | 识别命令角色，保留工作目录、参数、标准流与退出码 |
+| `crates/ubaa_cli` | 接入终端、管道、信号和总期限，准备输入，调度命令并交付结果 |
+| [ops](../../crates/ubaa_cli/src/ops/mod.rs) | 注册类型化操作，定义命令路径、工具名、读写类型、恢复目标和执行函数 |
+| [command](../../crates/ubaa_cli/src/command/mod.rs) | 从操作目录生成 clap 命令树和 JSON Schema，处理 CLI 输出格式与退出码 |
+| [mcp](../../crates/ubaa_cli/src/mcp/server.rs) | 从同一目录列出工具，通过标准流接收调用并返回结构化结果 |
+| `crates/ubaa_cli/src/session`、`vault` | 管理独立 CLI 和 MCP 的账号索引、会话、缓存及系统安全存储 |
+| Core facade | `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 写入 |
 
-原生只识别角色标记，Dart 不复制命令语法。命令入口不启动 `bootstrapUbaaHost`、`AppSession`、联网监听或首页预取。句柄通过 opaque 引用传递，不传裸指针、密码、Cookie 或序列化 Session。Bridge 依赖命令库，命令库不依赖 Bridge。
+生产入口 `ubaa_cli::run_desktop` 与可注入的 `run_with` 共用参数解析、输入准备和结果交付。无参数时显示帮助。帮助、版本、参数和输入错误都在打开账号前返回。命令不启动 `AppSession`、联网监听或首页预取。
 
-公共 Rust 接口按以下阶段组织：
+CLI 和 MCP 都通过 `ops::dispatch_json` 执行操作。每项操作的输入和输出架构从同一个 Rust 函数签名推导。例如，`agenda.free_slots` 对应命令 `ubaa-cli agenda free-slots` 和工具 `ubaa_agenda_free_slots`。
 
-```text
-parse(argv) -> CommandPlan
-CommandPlan.requirements() -> CommandRequirements
-prepare_input(plan, input, control) -> PreparedCommand
-execute_attempt(prepared, backend, control) -> AttemptOutcome
-AttemptOutcome = Completed(ResultHandle) | AuthExpired(target, route, result) | SharedStateChanged(target, result)
-ResultHandle.render(control, stdout, stderr) -> exitCode
-```
+CLI 和 MCP 共用同一份操作目录，涵盖全部核心读写操作。
 
-- **纯 `Auto` 软路由**：生产 CLI 移除了 `LoginArgs` 中的 `--mode`（`CliConnectionMode`），全线运行与 GUI 相同的纯 `Auto` 软路由（15 分钟内存 `DomainRoutes`、`DIRECT_ONLY` 拦截、零字节/69 字节切换 WebVPN）。显式固定路线调试能力独立保留在 `tools/core_live`。
-- **直接写入与双进程同步**：常规学校写入（`bykc select/deselect/sign`、`libbook reserve/cancel`、`library renew`、`cgyy submit/cancel`、`ygdk submit`、`spoc submit`、`bhpan`、`ihome`、`cloud-print`）直接调用 Core `CommandExecutor`（写前 401 单飞重放 1 次、发后固定 `retry::never()`），废除通用两阶段 `WriteIntent` / `readback_hints` / `OutcomeUnknown` 包装；仅教学评教与日程同步保留各自业务级 `outcome_unknown` 状态。写成功后 Core 立即调用 `repo.invalidate` 推进 SQLite v9 `control.mutation_seq`；GUI 切回前台通过 `check_mutation_seq()` 即可实时同步 CLI 写入变更。`signin perform` [已弃用](../protocol/parity/signin.md#2026-11-26-停用-stu_auto_sign签到统一为二维码)，保留原有学校写入分类。
+| 范围 | 主要操作 |
+|---|---|
+| 身份与本机管理 | 登录与交互式认证、用户资料、账号、缓存、应用服务 |
+| 教学 | 课表、考试、成绩、空教室、SPOC 作业与文件、录播、希冀、二维码签到、评教 |
+| 校园业务 | 博雅、图书借阅与续借、图书馆座位、阳光打卡、北京和杭州场馆预约、门锁码查询 |
+| 校园生活 | 门户、校园网、宿舍与电量、财务、健康云、网页读取、iHome、报修 |
+| 邮箱与文件 | 邮箱绑定、别名管理、邮件读写与附件、北航云盘全部 28 项操作、云打印 |
+| 日程 | 本机日程读写、空档查询、ICS 导出、云盘同步 |
 
-生产命令使用 App 共享材料和当前账号，不使用旧独立 Rust 宿主、专用账号索引或材料 worker。公共协议和命令回归位于 `crates/ubaa_command/tests`，`core-live` 位于独立的 `tools/core_live`，覆盖归属见[测试策略](../development/testing.md#命令宿主替换后的覆盖)。
+学校请求使用 Core 的 `Auto` 软路由。固定路线调试见 `tools/core_live`。CLI 和 MCP 均直接执行写入，不设置额外的权限管理或交互确认步骤。所有写入错误和部分失败中的错误均标记为 `retryable=false`。若写入结果未知，保留 `OutcomeUnknown`，先只读核对，绝不自动重发。
+
+CLI 与 MCP 使用与桌面 GUI 隔离的独立数据目录和系统安全存储命名空间，互不干扰。公共协议和命令回归位于 `crates/ubaa_cli/tests`，`core-live` 位于独立的 `tools/core_live`，覆盖归属见[命令宿主替换后的覆盖](../development/engineering-and-testing.md#命令宿主替换后的覆盖)。
+
+学校客户端读取已保存的安装级更新门控，不主动刷新启动配置。两条标准流刷新成功后，命令按当前隐私政策和安装级统计授权记录启动事件。只有已确认的账号才能附带身份统计，入队时再次核对原账号代次。发送或重试删除最多占用两秒，且不得超过命令剩余期限。取消或断管时跳过收尾，应用服务失败不改变业务退出码。
+
+## CLI 会话与凭据适配
+
+CLI 与 MCP 通过 `crates/ubaa_cli/src/session` 与 `crates/ubaa_cli/src/vault` 管理自身独立的账号、会话和系统安全存储，与桌面 GUI 的数据目录和钥匙串/Vault 命名空间完全分离。Core facade 通过进程内 `AccountFence` 核对当前代次；只有显式指定 `RecoveryTarget` 的可重复读取才能通过 `read_with_recovery` 补跑一次，下载、挑战和写入不走这条路径。
+
+| 系统 | CLI 数据目录 | CLI 安全存储命名空间 |
+|---|---|---|
+| macOS | `~/Library/Application Support/cn.edu.ubaa.cli` | 登录钥匙串 `service = "cn.edu.ubaa.cli.vault"`、前缀 `ubaa.cli.v1.` |
+| Windows | `%APPDATA%\cn.edu.ubaa\ubaa-cli` | 当前用户 DPAPI 密文文件 `vault.dpapi`、前缀 `ubaa.cli.v1.` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/cn.edu.ubaa.cli` | libsecret `schema = "cn.edu.ubaa.cli.vault"`、`account = "cn.edu.ubaa.cli"`、前缀 `ubaa.cli.v1.` |
+
+显式 `--config-dir` 或 `UBAA_CONFIG_DIR` 覆盖目录时，通过 `.ubaa-profile.v1` 自动隔离安全存储命名空间。学校密码只经凭据许可交给认证请求；模型 API 密钥不进入 CLI 或 MCP。全部六个 Flutter 平台统一使用[平台安全存储适配](../architecture/flutter-platforms.md#42-安全材料)。
 
 ## 身份、本机数据与恢复
 
-命令工厂从安全索引捕获不可自行构造的活动账号快照，核对身份、恢复许可、持久代次及目录，然后绑定账号客户端。argv 用户名、裸 alias、普通 profile 和旧 JSON 均不能建立合法账号映射。显式登录登记继续使用真实成功 profile/Core 身份能力，普通状态查询不能兑换登记能力。`canRestore` 表示命令进程和下次启动的恢复许可，不记住密码的 GUI 本次登录授权只保存在发起登录的 `AppSession` 中。
+`OperationContext` 绑定当前账号和会话。本机日程保存在独立的明文 SQLite 库中，清理业务缓存不会删除日程。日程查询可通过 `--school-cache` 合并同账号的学校缓存，显式同步才访问云盘。
 
-`Local` 计划只取得合法本机账号和 `AgendaStore`。仅显式 `--school-cache` 才取得同账号已有 SQLite v9 缓存，不创建网络客户端、不探测网关、不调用认证状态或恢复服务。缺索引、坏库、缺 `CacheKey` 或冲突时保留原件并失败，不新造 alias 或密钥。关闭自动登录不阻止合法本机日程访问。业务缓存使用 SQLite v9 加密四表（非淘汰 `user_state` 保留用户配置与基线），日程保持独立明文 SQLite，普通清缓存不删除日程。
-
-网络前后、提交凭据前、学校写入前及交付前均核对账号作用域。材料锁只覆盖短本机事务，不跨网络、交互和慢管道持有。主会话通过双槽 `session.json` CAS 与 GUI 协同。
-
-只读恢复规则如下：
-
-1. 在线只读计划复用已有会话或在需要时走 `AuthTree` 恢复所需会话，再执行读取。
-2. 首次尝试明确返回 `authentication_required`，且身份一致、作用域有效、允许恢复时，丢弃整条尚未交付的尝试并执行一次认证恢复后完整重跑；第二次过期直接失败。网络错误、解析错误和异身份均不提交密码。
-3. 同账号外部会话更新且允许续接时刷新客户端重读，并消耗同一重跑额度。退出、切号和许可撤销均停止旧命令。
-4. 显式登录、退出和聚合状态走认证服务。学校写入仅允许在发送非幂等 POST 之前执行单飞重认重放 1 次或命令入口级切 WebVPN；一旦发出 POST，严格 `retry::never()`，超时或网络失败直接返回错误，绝不自动重发。
+只有 `SchoolRead` 允许读取恢复。指定 `RecoveryTarget` 的读取在身份一致且允许恢复时可补跑一次。`SchoolReadNoRetry`、认证和写入不走读取恢复流程。写入前的会话准备由 Core 负责，写请求一旦可能到达上游就不得重发。
 
 ## 输入、输出、期限与退出码
 
-输入由宿主注入，支持逐行、EOF、错误和取消。密码由宿主的隐藏输入能力准备，不新增明文密码 argv，也不把密码交给普通回显输入。文件路径由 Rust 解释一次，保持相对当前目录语义。Windows 逐项传参数，不重新拼接命令字符串。
+操作参数可以逐项提供，也可用 `--input <路径|->` 或 `--input-json <对象>` 传入 JSON。单项参数优先。密码使用终端隐藏输入或 `--password-stdin`，后者不能与 `--input -` 共用标准输入。
 
-执行返回 typed 结果，不向 stdout 渲染。最终尝试确认后才能输出。Rust renderer 遵循 [CLI JSON 合同](../contracts/auth-and-user.md) 及 [`cli-json.schema.json`](../contracts/cli-json.schema.json) 规定的当前 envelope、human 格式和帮助参数树：元数据保留 `schemaVersion` 与 `resolvedRoute` / `networkState` / `usedFallback` 事实观测，移除 `routePolicy` 与 `hints`。评教与日程同步保留 `outcome_unknown` 状态及可供核对的结果。本机结果继续使用 `feature=agenda`、operation、accountState，不伪造 `resolvedRoute`。云盘传输进度最多每 500 毫秒向 stderr 交付一行，逐次等待实际写入，不占用 stdout 的最终结果。进度输出失败取消同一命令并返回 7，总期限停止仍保留在线退出码 5。
+`ubaa-cli schema` 输出 [CLI JSON Schema v29](../../crates/ubaa_cli/src/command/io/schema.rs)，包含 CLI 结果结构和 `operations` 目录。`ubaa-cli schema [op_id]` 指定操作 ID 或 MCP 工具名时只输出该项定义，包括 `cli_path`、`mcp_name`、`kind`、`destructive`、`retryable`、`input_schema` 和 `output_schema`。
+
+操作返回 `OpSuccess` 或 `OpError`。CLI 的 `--json` 输出包含 `schemaVersion`、`op` 和 `ok`，按结果附带 `data`、`meta` 和 `error`。部分失败时 `ok=false`，已取得的数据和错误一并返回。路由信息来自实际请求，结果未知时 `error.outcomeUnknown=true`。
 
 有界输出采用拉取与确认：每块最多 64 KiB，每条流的队列及在途块合计最多四块；stdout/stderr 两条流合计最多 512 KiB。每条流每次只有一个尚未确认的块。生产线程在队列满时等待，消费端完成实际写入及刷新后才确认。不得使用无界 StreamSink 或先构造完整输出字符串代替背压。短写继续写入剩余字节，断管或刷新失败停止输出并返回 7，两条流都刷新完成后才允许返回 0。
 
-macOS/Windows 在 Engine 初始化前复制继承的标准流句柄，将 Engine/VM/CRT 日志送至 stderr。Dart 通过专用通道传递字节，原生在非消息线程写管道。Linux AOT 直接使用继承 fd。消费端失败、取消或到期必须唤醒等待中的生产线程。交付开始前先核对作用域；开始交付后发生身份变化、取消或 I/O 错误就停止后续字节，不重跑、不追加第二个 JSON。
+Rust 直接读写继承的标准流，管道读写在阻塞任务中执行。消费端失败、取消或到期必须唤醒等待中的生产线程。交付开始前先核对作用域；开始交付后发生身份变化、取消或 I/O 错误就停止后续字节，不重跑、不追加第二个 JSON。
 
 命令默认共用 120 秒总预算，从原生单调时钟起算。stdin、锁排队、材料、恢复、业务重跑和输出共享剩余时间，阶段不重置预算。Ctrl+C、SIGTERM、完成通道断开和期限都撤销本消费者，不执行 logout。停止后最多两秒收尾。
 
@@ -68,35 +78,41 @@ Rust `CommandControl` 控制异步尝试和输出队列。Core 的操作作用�
 | 0 | 成功，输出及必要收尾完成；help/version 按原 clap 语义成功 |
 | 2 | 参数或 typed 输入错误 |
 | 3 | 认证失败、缺登记、旧身份能力 |
-| 5 | 网络、在线期限、上游不可达 |
-| 6 | 上游变化或解析失败 |
+| 5 | 网络、超时、服务不可用或写入结果未知 |
+| 6 | 不支持、业务拒绝、上游变化或解析失败 |
 | 7 | 本机材料/存储、内部故障、输出失败、在线取消、本机取消或期限 |
 | 8 | 需要升级客户端（应用服务强更门控生效） |
 
-在线取消映射 `internal_error/7`，在线期限映射 `timeout/5`，本机取消或期限映射 `storage/7`。准确原因进入 stderr 和 JSON 错误消息。语言入口装载前的动态库/OS 故障保留原生诊断，不能伪造成功信封。
+<a id="桌面-mcp-方案-a"></a>
+
+## 桌面 MCP
+
+本机客户端启动 `ubaa-cli mcp serve`，通过 `rmcp` 标准流交换 JSON-RPC 消息。服务不监听网络端口，也不加载 Rig 或模型配置。
+
+`tools/list` 列出目录中全部 `ubaa_*` 工具。只读、破坏性和是否访问外部系统的标记用于描述操作，不限制调用。`tools/call` 按工具名查找操作并传入 JSON 参数。成功时返回结构化的 `OpSuccess`，部分失败时保留 `partialError`。客户端接入方式见[桌面命令模式](../site/features/command.md#为本机-mcp-客户端授权)。
 
 ## macOS
 
 采用 Developer ID 分发并关闭 App Sandbox。保留 Bundle ID、Team 和产品身份，分别保留 Debug JIT 与 Release 实际需要的 Hardened Runtime 权限，不为加载便利扩大 library validation 豁免。
 
-同一 `.app` 主程序在 `NSApplicationMain`、XIB 和 GUI 锁之前分流。命令角色使用无窗口 FlutterEngine，窄注册材料等必要能力，运行 RunLoop，结束后关闭本进程 Engine。GUI 角色继续正常界面启动。GUI 专有角色锁放固定 OS 用户私有目录，O_NOFOLLOW、0600、非阻塞 flock，持有到 GUI 退出，不删除或替换锁文件。第二 GUI 只能经本机激活端点唤起持有者，不能按 Bundle ID 把命令误认作 GUI。
+同一 `.app` 主程序在 `NSApplicationMain`、XIB 和 GUI 锁之前分流。命令角色通过 `execv` 将当前进程替换为 `Contents/MacOS/ubaa-cli`，保留进程号和信号。GUI 角色继续正常界面启动。GUI 专有角色锁放固定 OS 用户私有目录，O_NOFOLLOW、0600、非阻塞 flock，持有到 GUI 退出，不删除或替换锁文件。第二 GUI 只能经本机激活端点唤起持有者，不能按 Bundle ID 把命令误认作 GUI。
 
-PATH 文档化安装 `~/.local/bin/ubaa-cli` 符号链接，直接 App 二进制支持 `--command`。默认 App 启动 GUI，名为 `ubaa-cli` 的命令入口无参数进入帮助。
+推荐把 `~/.local/bin/ubaa-cli` 链接到包内的同名文件。已有指向主程序的同名链接和 `UBAA --command` 脚本仍然有效。CocoaPods 构建阶段按 `ARCHS` 嵌入命令，发布时先用同一 Developer ID 签署命令，再签署外层应用并公证。
 
 目录保持既有 path_provider 算法。钥匙串优先原位延续 service/account、材料键和 ACL。Release 性能目标：热启动本机命令 P95≤0.5 秒、正常冷启动 P95≤1.5 秒、峰值 RSS≤150 MiB。
 
 ## Linux 与 SSH 部署
 
-采用纯 Dart AOT、既有 FRB 和 Rust `.so`，在 GTK/GApplication 之前分流，不启动 Flutter Engine，不依赖 DISPLAY、Wayland 或 Xvfb。GUI 使用原 runner，命令不登记 GUI application ID。命令运行包与 GUI 严格同版本，SSH 可只安装命令运行包。动态库只从受信安装目录加载，不搜索当前目录。
+`UBAA --command` 从 `/proc/self/exe` 确定同目录的 `ubaa-cli`，在 GTK/GApplication 初始化前调用 `execv`。SSH 可单独安装同版本命令程序，不需要 GUI 的 `lib/`、`data/`、DISPLAY、Wayland 或 Xvfb。
 
-目录显式复现 GUI applicationId 和历史兼容逻辑，保留 `UBAA_CONFIG_DIR` 业务覆盖，材料协调锁固定在 OS 当前用户的私有域。材料强制 Secret Service（`org.freedesktop.secrets`），使用窄 libsecret Service API 适配 `SecureMaterialTransport`。
+目录显式复现 GUI applicationId 和历史兼容逻辑，保留 `UBAA_CONFIG_DIR` 业务覆盖，材料协调锁固定在 OS 当前用户的私有域。材料强制 Secret Service（`org.freedesktop.secrets`），Vault 通过 libsecret 访问已有材料。
 
 首批发行版为 Debian 12 amd64/arm64，以及 Ubuntu 24.04 LTS amd64。SSH 部署与无图形 Docker 验收遵循同布局验证与非特权隔离规则。
 
 ## Windows
 
-采用控制台子系统 `ubaa-cli.exe`，图形程序 `UBAA.exe` 使用 WIN32 子系统。两个程序位于同一目录，共用 data、Engine/Rust DLL 和版本清单。控制台入口使用 wmain，严格逐项 UTF-16→UTF-8，通过 `MsgWaitForMultipleObjectsEx`、PeekMessage/DispatchMessage 保持 Engine 消息处理，继承句柄保持管道语义，控制信号 handler 只设原子标志和事件。
+`ubaa-cli.exe` 使用控制台子系统，`UBAA.exe` 保持 WIN32 子系统。App 收到首个参数 `--command` 时，在创建 GUI 互斥量前用 `CreateProcessW` 启动同目录命令，继承标准句柄并等待子进程退出。脚本应直接使用控制台程序，以便 shell 等待命令结束。两者共用 Windows 版本资源、图标和兼容性清单，安装器仍按原目录整体安装和卸载。
 
 ## 验收
 
-公共命令、共享服务、平台入口和旧宿主迁出按同一产品结果验收。旧命令合同、输入顺序、身份生命周期和只读开发工具覆盖已迁入公共库及 `tools/core_live`，具体映射见[测试策略](../development/testing.md)。`D1-CLI` 导入闭包检查确保 `apps/ubaa_flutter/bin/ubaa.dart` 可纯 Dart 编译，不引入任何 Flutter 传递依赖。全部认证、查询、学校写入与本机日程命令共用上述链路，`core-live` 独立保留为开发工具。
+`crates/ubaa_cli/tests` 覆盖命令进程、输入与退出码。`scripts/tests/platform/desktop_command.py` 在三端检查包内命令和 App 分流，单独复制命令验证无参数帮助，并检查 JSON 错误、标准流和退出码。账号恢复和共享材料另用合成数据验证，详见[工程规范与测试](../development/engineering-and-testing.md#测试策略与各层职责)。

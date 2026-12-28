@@ -31,7 +31,7 @@ async fn authenticated_info(runtime: &mut ClientRuntime) -> Result<Value> {
     };
     let payload = if requires_login {
         if let Some(rejected) = before {
-            runtime.reject_business_session(scope, &rejected);
+            runtime.reject_business_session(scope, rejected);
         }
         activate(runtime, Service::Portal).await?;
         json(runtime, INFO).await?
@@ -49,8 +49,9 @@ async fn authenticated_info(runtime: &mut ClientRuntime) -> Result<Value> {
 
 fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
     let state = runtime.feature_state();
+    let issued_at = crate::runtime::now_seconds_at(runtime.now()).ok();
     if let Some(kind) = info["identity"].as_str().and_then(parse_student_kind) {
-        state.seed_academic_identity(Some(kind));
+        state.seed_academic_identity_at(Some(kind), issued_at);
     }
     let department = info["depart"].as_str();
     let fallback_account = runtime.account_name();
@@ -59,7 +60,7 @@ fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
         .or_else(|| info["xgh"].as_str().map(str::to_owned))
         .or(fallback_account);
 
-    state.seed_detected_campus(detect_campus(department, school_id.as_deref()));
+    state.seed_detected_campus_at(detect_campus(department, school_id.as_deref()), issued_at);
 }
 
 pub(crate) async fn get_profile(runtime: &mut ClientRuntime) -> Result<PortalProfile> {
@@ -205,7 +206,9 @@ pub(crate) async fn get_metrics(runtime: &mut ClientRuntime) -> Result<CampusMet
     };
     // 杭州网费所属账号来自实际路线核验的 SSO 身份。
     let school_id = runtime.account_name().or_else(|| text("xgh"));
-    let hangzhou = runtime.effective_campus() == crate::domain::CampusArea::Hangzhou;
+    // 门户身份可能修正先前识别的校区，记录本次选择余额来源时使用的值。
+    let campus = runtime.effective_campus();
+    let hangzhou = campus == crate::domain::CampusArea::Hangzhou;
     let payload = json(
         runtime,
         &format!("{BASE}/personal/frontend/data/items?type=personal_data"),
@@ -227,6 +230,7 @@ pub(crate) async fn get_metrics(runtime: &mut ClientRuntime) -> Result<CampusMet
     persist(runtime)?;
     Ok(CampusMetrics {
         network_balance,
+        online_card_campus: matches!(card_balance, CampusMetric::Success { .. }).then_some(campus),
         card_balance,
         unread_mail,
         borrowed_books,

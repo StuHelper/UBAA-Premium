@@ -6,11 +6,11 @@
 
 ### 北航云盘
 
-独立北航云盘的 login、25 个公开业务操作、双冻结来源及协议缺口见[北航云盘来源对照](#北航云盘协议来源对照)，公开边界见[北航云盘合同](../../contracts/bhpan.md)。OAuth wire 差异、WebVPN、条件写入、动态对象存储目标和列表完整性按专项中的停止与补证条件处理。
+独立北航云盘的 login、25 个公开业务操作、双冻结来源及协议缺口见[北航云盘来源对照](#北航云盘协议来源对照)，公开边界见[北航云盘合同](../../contracts/core-and-session.md#北航云盘)。OAuth wire 差异、WebVPN、条件写入、动态对象存储目标和列表完整性按专项中的停止与补证条件处理。
 
 ### 北航云盘协议来源对照
 
-本文记录北航云盘独立功能的冻结来源、逐操作协议和缺失证据，供后续实现与复核使用。当前候选已接入 Direct 元数据、文件与分享管理及个人秒传，完整验收结果见状态页。真实账号与设备验收的操作范围和结果见状态页。产品范围见[北航云盘设计](../../design/bhpan.md)，公开边界见[北航云盘合同](../../contracts/bhpan.md)。来源冲突、真实操作授权和验收遵守[协议依据目录](../README.md#逐操作对照列)。
+本文记录北航云盘独立功能的冻结来源、逐操作协议和缺失证据，供后续实现与复核使用。当前候选已接入 Direct 元数据、文件与分享管理及个人秒传，完整验收结果见状态页。真实账号与设备验收的操作范围和结果见状态页。公开边界见[北航云盘合同](../../contracts/core-and-session.md#北航云盘)。来源冲突、真实操作授权和验收遵守[协议依据目录](../README.md#逐操作对照列)。
 
 #### 冻结来源与阅读位置
 
@@ -18,12 +18,12 @@
 
 | 来源 | 固定提交 | 文件与阅读范围 |
 |---|---|---|
-| 旧版 | `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` | [UploadLatestReleaseToBhpanTask.kt](../../../examples/ubaa_old/buildSrc/src/main/kotlin/cn/edu/ubaa/gradle/UploadLatestReleaseToBhpanTask.kt)，下文简称 K。参数与上传分流在 44–107 行，目录及 multipart 解析在 134–177 行，任务编排在 192–248 行，认证在 271–334 行，删除在 336–357 行，上传在 376–570 行，请求及跳转在 573–726 行，辅助解析在 736–829 行。 |
-| 旧版测试 | 同上 | [BhpanUploadSupportTest.kt](../../../examples/ubaa_old/buildSrc/src/test/kotlin/cn/edu/ubaa/gradle/BhpanUploadSupportTest.kt)，下文简称 T。凭据键解析在 9–60 行，发布文件过滤与统计在 102–141 行，分流阈值在 143–147 行，multipart 解析在 149–175 行，相对跳转与 303 在 177–215 行。 |
-| buaa-api 操作 | `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` | [cloud/opt.rs](../../../examples/buaa-api/src/api/cloud/opt.rs)，下文简称 O，已读取 1–666 行全部操作。 |
-| buaa-api 认证与请求 | 同上 | [cloud/core.rs](../../../examples/buaa-api/src/api/cloud/core.rs)，下文简称 C，31–175 行；[request.rs](../../../examples/buaa-api/src/request.rs)，10–23 行；[sso/auth.rs](../../../examples/buaa-api/src/api/sso/auth.rs)，7–94 行。 |
-| buaa-api 数据与状态 | 同上 | [cloud/data.rs](../../../examples/buaa-api/src/api/cloud/data.rs)，下文简称 D，1–668 行；[context.rs](../../../examples/buaa-api/src/context.rs)，12–18、126–192、247–305 行；[store/cred.rs](../../../examples/buaa-api/src/store/cred.rs)，13–40、66–89、126–158 行；[store/cookies.rs](../../../examples/buaa-api/src/store/cookies.rs)，1–33、60–132、216–269、297–322 行；[error.rs](../../../examples/buaa-api/src/error.rs)，81–99、113–132、185–195 行。 |
-| buaa-api 示例测试 | 同上 | [examples/cloud.rs](../../../examples/buaa-api/examples/cloud.rs)，19–295 行。示例从本地认证目录加载状态并执行真实读写，不属于脱敏 Mock 测试。 |
+| 旧版 | `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` | `examples/ubaa_old/buildSrc/src/main/kotlin/cn/edu/ubaa/gradle/UploadLatestReleaseToBhpanTask.kt`，下文简称 K。参数与上传分流在 44–107 行，目录及 multipart 解析在 134–177 行，任务编排在 192–248 行，认证在 271–334 行，删除在 336–357 行，上传在 376–570 行，请求及跳转在 573–726 行，辅助解析在 736–829 行。 |
+| 旧版测试 | 同上 | `examples/ubaa_old/buildSrc/src/test/kotlin/cn/edu/ubaa/gradle/BhpanUploadSupportTest.kt`，下文简称 T。凭据键解析在 9–60 行，发布文件过滤与统计在 102–141 行，分流阈值在 143–147 行，multipart 解析在 149–175 行，相对跳转与 303 在 177–215 行。 |
+| buaa-api 操作 | `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` | `examples/buaa-api/src/api/cloud/opt.rs`，下文简称 O，已读取 1–666 行全部操作。 |
+| buaa-api 认证与请求 | 同上 | `examples/buaa-api/src/api/cloud/core.rs`，下文简称 C，31–175 行；`examples/buaa-api/src/request.rs`，10–23 行；`examples/buaa-api/src/api/sso/auth.rs`，7–94 行。 |
+| buaa-api 数据与状态 | 同上 | `examples/buaa-api/src/api/cloud/data.rs`，下文简称 D，1–668 行；`examples/buaa-api/src/context.rs`，12–18、126–192、247–305 行；`examples/buaa-api/src/store/cred.rs`，13–40、66–89、126–158 行；`examples/buaa-api/src/store/cookies.rs`，1–33、60–132、216–269、297–322 行；`examples/buaa-api/src/error.rs`，81–99、113–132、185–195 行。 |
+| buaa-api 示例测试 | 同上 | `examples/buaa-api/examples/cloud.rs`，19–295 行。示例从本地认证目录加载状态并执行真实读写，不属于脱敏 Mock 测试。 |
 
 旧版仅有发布工具中的同源实现，没有面向用户的云盘 API/DTO 或页面。K 中的目标目录来自本地配置，使用个人 OAuth Token；“共享目录”文案不能证明该工具使用分享链接临时 Token。其他操作的旧版列明确标为“不适用”。
 
@@ -39,7 +39,7 @@
 | 分享请求 A | 先执行下文 share_parse，已有个人会话不能代替具体分享授权。 | 同共享 client 行为；来源未验证分享入口的最终主机或路由。 | 使用分享临时 Token 作 Bearer；来源不持久化 Item.token，但共享 Cookie jar 仍参与请求。复制另存使用双授权，详见对应行。 | 除 Bearer 来源外同 P。 | 同 P。 | O:51–59 把 Token 传给目录子项；D:475–484 传给上传参数。失效后由调用者重新解析分享，没有刷新协议或 expiry 字段。C:172 即使使用分享 Token 也刷新个人 Token 本地估计，此关联不可照搬。 | 来源缺少权限、过期、次数耗尽等稳定错误分类，不能把分享失败当成个人账号整体退出。 |
 | 对象传输 X | 必须来自同一次上传授权或下载授权响应，来源没有独立 CAS/service。 | 两源直接使用返回地址，仍使用共享 HTTP client；没有动态主机白名单、跨域重定向或授权传播校验证据。 | 上传只显式附上游给定请求头，未另加个人 Bearer；共享 client 仍可能按 Cookie 规则发送 Cookie。动态授权值均为秘密材料。 | 上游 authrequest 数组首项是方法、次项是 URL、后续为头字符串；来源代码固定使用 PUT 或 POST，没有校验首项。正文是文件字节或合并 XML。 | 地址和授权头由上游生成，源码没有生成算法或可移植密钥。 | 无传输状态持久化或断点恢复；缓冲、顺序和重试见上传行。 | 外部非 2xx、请求已送达后的断线、响应丢失和最终登记失败须分别核对；来源只返回普通错误，不能据此证明失败前没有写入。 |
 
-Cookie 与持久化补充：buaa-api Cookie 按主机、Path、Secure 过滤，但忽略 Max-Age/Expires，且 Path 仅用前缀匹配；credential 与 Cookie 可写为普通 JSON，见 cookies.rs:1–33、129–132、216–269，context.rs:175–192。旧版 CookieManager 只驻内存，见 K:668–726。以上都是来源实现方式，UBAA2 继续遵守现有[连接与会话合同](../../contracts/connection-and-session.md)，不复制简化 Cookie 或明文业务凭据持久化。
+Cookie 与持久化补充：buaa-api Cookie 按主机、Path、Secure 过滤，但忽略 Max-Age/Expires，且 Path 仅用前缀匹配；credential 与 Cookie 可写为普通 JSON，见 cookies.rs:1–33、129–132、216–269，context.rs:175–192。旧版 CookieManager 只驻内存，见 K:668–726。以上都是来源实现方式，UBAA2 继续遵守现有[连接与会话合同](../../contracts/core-and-session.md#连接与会话)，不复制简化 Cookie 或明文业务凭据持久化。
 
 #### 认证
 
@@ -152,7 +152,7 @@ share_parse 时间字符串按 D:181–192 的解析和 UTC+8 转换处理，与
 
 生产实现先为各操作建立脱敏请求与解析 Fixture，证明错误回调、缺 Token、权限拒绝、缺字段、混合分享授权、非法外部 URL、短授权数组、非 2xx 带 ETag、缺片/乱序/非法编号、文件改变和最终登记响应丢失等失败行为，再实施有证据的最小请求。来源示例中的真实读写测试及旧版发布/清理任务不得作为普通门禁执行。
 
-确定性验证、CLI 端到端、Direct、WebVPN、平台文件能力与设备证据分别记录在[迁移状态](../../project/status.md)，检查清单只使用[开发命令](../../development/commands.md#来源对照与真实验证)。真实账号认证和读取依当前会话功能/路线授权；每次真实写入还需要具体操作、目标、路线与时间。路线不可达或未授权时保留阻塞，并在取得相应授权、网络可达且前置证据补齐后重跑该路线。Fixture、另一条路线和历史成功不替代该路线结果。
+确定性验证、CLI 端到端、Direct、WebVPN、平台文件能力与设备证据分别记录在[迁移状态](../../project/status.md)，检查清单只使用[环境与命令](../../development/setup-and-commands.md#来源对照与真实验证)。真实账号认证和读取依当前会话功能/路线授权；每次真实写入还需要具体操作、目标、路线与时间。路线不可达或未授权时保留阻塞，并在取得相应授权、网络可达且前置证据补齐后重跑该路线。Fixture、另一条路线和历史成功不替代该路线结果。
 
 #### 日程固定文件的版本条件
 
@@ -244,6 +244,8 @@ UI 在同账号服务重新绑定后，通过原文档库入口和目录列表�
 
 测试覆盖：服务端签名跳转的旧断言由“服务端只申请分享授权”和“浏览器直接查询目录及申请下载地址”共同替代；文件大小不符的阻断覆盖移到浏览器解析测试。未知文件、HTTP 方法、备用下载和版本匹配覆盖继续保留。
 
+应用内更新由 Rust 客户端直接调用同一组无密码公开分享只读接口，按[更新清单](../../contracts/app-service.md#直装更新清单)中的版本和构建号逐级查找目录。独立的无状态客户端不共享个人云盘会话或 Cookie。分享 Token 仅在内存中用于本次分享的 API 请求。下载直链只允许 `https://bhpan.buaa.edu.cn`，不携带 Cookie 或 Bearer，也不跟随重定向。
+
 ## 服务器发布工具
 
 `tools/bhpan_publish` 通过 Core facade 执行 Direct 登录、定位个人授权目录、创建版本目录、普通或分片上传，以及上传后的目录核对。各操作的协议依据与九项对照沿用本文对应行，服务器工具不新增 URL、字段、认证算法或上传协议。
@@ -257,3 +259,15 @@ UI 在同账号服务重新绑定后，通过原文档库入口和目录列表�
 2026-11-16 的真实只读验证中，Direct 通过个人根目录读取。WebVPN 在访问业务接口之前拒绝，并以 `route_unverified` 标记原因。既有路线约束保持不变。
 
 沿[认证、读取和写入矩阵](#北航云盘协议来源对照)重核两来源：旧版同协议只覆盖发布上传工具所列操作，固定示例 `api/cloud/{opt,core,data}.rs` 的覆盖和差异仍逐项以矩阵为准。诊断分类沿原 OAuth、终点、Bearer 作用域、请求方法/参数/头/编码、加密、DTO 和缓存规则。JSON 解码的语法和类型错误分别记录；原接口拒绝、认证与结果未知的控制流保持，HTTP 状态和安全结构随错误保留。任何下载、文件副本和对象存储内容均不进入诊断。
+
+### 大文件分片合并响应的空分段头（2026-12-28）
+
+2026-12-28 获维护者授权，在 Direct 路线使用合成 `100 MiB + 1 KiB`（6 片）文件执行大文件分片上传实证，核对 `POST /api/efast/v1/file/oscompleteupload` 的真实 `multipart/form-data` 响应结构（其余九项协议列均沿用上文 `upload_big` 基线，不新增端点、参数或重试）：
+
+- 响应头为 `Content-Type: multipart/form-data;boundary=<boundary>`。
+- 响应正文各分段采用 RFC 2046 **空分段头**形态，且尾边界后无多余 `\r\n`：
+  - `--<boundary>\r\n\r\n<CompleteMultipartUpload><Part><PartNumber>...</PartNumber><ETag>...</ETag></Part>...</CompleteMultipartUpload>\r\n`
+  - `--<boundary>\r\n\r\n{"authrequest":["POST","https://...","Authorization: ...","Content-Type: ...","x-amz-date: ..."]}\r\n`
+  - `--<boundary>--`
+- 原 `object::completion()` 用 `trim_start_matches("\r\n")` 贪婪剥离所有前导 `\r\n`，导致空分段头的分隔空行丢失并触发 `split_once("\r\n\r\n")` 失败。修复为按边界行仅剥离单个 `\r\n`，随后同时接受空分段头（再剥离单个 `\r\n`）与带分段头（`split_once("\r\n\r\n")`），并要求存在明确的结束边界（`--` 或 `--\r\n`）且恰好包含 1 份 XML 与 1 份合法 `POST` `authrequest` JSON。
+- WebVPN 路线云盘仍处于未验证/不可用状态（本次仅验证 Direct；待 WebVPN 云盘链路独立获授权并解阻后再另行验证）。

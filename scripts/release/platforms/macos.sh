@@ -16,7 +16,10 @@ CONFIG
 export FLUTTER_XCODE_ARCHS="$arch"
 just flutter-build platform=macos mode=release
 app=apps/ubaa_flutter/build/macos/Build/Products/Release/UBAA.app
-# 从内部动态库到 Framework 再到主应用签名，保留相同的 Developer ID。
+# 控制台程序与内部动态库先签，最后签署外层应用。
+command="$app/Contents/MacOS/ubaa-cli"
+lipo "$command" -verify_arch "$arch"
+codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$command"
 while IFS= read -r -d '' library; do
   codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$library"
 done < <(find "$app/Contents" -name '*.dylib' -type f -print0)
@@ -42,5 +45,15 @@ xcrun stapler validate "$app"
 mkdir -p "$output/image"
 ditto "$app" "$output/image/UBAA.app"
 ln -s /Applications "$output/image/Applications"
-hdiutil create -volname UBAA -srcfolder "$output/image" -ov -format UDZO \
-  "$repo_root/dist/release/public/UBAA-${RELEASE_VERSION}-macos-${arch}.dmg"
+dmg="$repo_root/dist/release/public/UBAA-${RELEASE_VERSION}-macos-${arch}.dmg"
+for attempt in 1 2 3 4 5; do
+  rm -f "$dmg"
+  if hdiutil create -volname UBAA -srcfolder "$output/image" -ov -format UDZO "$dmg"; then
+    break
+  fi
+  if [[ "$attempt" == 5 ]]; then
+    exit 1
+  fi
+  printf 'hdiutil 创建 DMG 遇忙，5 秒后重试（%s/5）\n' "$attempt" >&2
+  sleep 5
+done

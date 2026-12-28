@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
 """构建 arm64-v8a APK。在独立签名环境中核验 Premium 身份，只输出 APK 和摘要。"""
 import argparse
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import tomllib
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'apps/ubaa_flutter'

@@ -1,7 +1,9 @@
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use super::decimal::{Scale, scaled};
+use crate::domain::CampusCardPayment;
+use crate::error::{AuthReason, ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, same_url};
 use crate::runtime::ClientRuntime;
 
@@ -11,52 +13,54 @@ const PASS_ORIGIN: &str = "https://pass.cc-pay.cn";
 const PASS: &str = "https://pass.cc-pay.cn/login";
 const KIND: &str = "campus_card_fee";
 
+#[track_caller]
 pub(crate) fn auth_required() -> UbaaError {
-    UbaaError::new(
-        ErrorCode::AuthenticationRequired,
-        ErrorKind::Authentication,
-        false,
-        "航财通需要有效的学校 SSO 会话，请重新登录后再试",
-    )
+    UbaaError::authentication_required("航财通需要有效的学校 SSO 会话，请重新登录后再试")
+        .with_diagnostic("authentication", "sso_required")
 }
 
-fn invalid() -> UbaaError {
-    UbaaError::upstream_changed("航财通返回了无法核对的校园卡信息")
+#[track_caller]
+pub(crate) fn account_mismatch() -> UbaaError {
+    UbaaError::authentication_required("航财通身份与当前账号不一致，未发起充值")
+        .with_auth_reason(AuthReason::IdentityMismatch)
 }
 
-fn unavailable(message: &'static str) -> UbaaError {
+#[track_caller]
+fn invalid(reason: &'static str) -> UbaaError {
+    UbaaError::upstream_changed("航财通返回了无法核对的校园卡信息").with_diagnostic("parse", reason)
+}
+
+#[track_caller]
+fn unavailable(reason: &'static str, message: &'static str) -> UbaaError {
     UbaaError::new(
         ErrorCode::BusinessUnavailable,
         ErrorKind::Upstream,
         false,
         message,
     )
+    .with_diagnostic("response", reason)
 }
 
-fn unknown() -> UbaaError {
-    UbaaError::outcome_unknown("充值结果待核对。请先在航财通交费记录核对，避免重复付款")
+const BILL_DELAYS: [u64; 3] = [0, 500, 1_000];
+const UNKNOWN_MESSAGE: &str = "充值结果待核对。请先在航财通交费记录核对，避免重复付款";
+
+fn checkout_error(error: UbaaError) -> UbaaError {
+    if error.code == ErrorCode::BusinessUnavailable {
+        error
+    } else {
+        unknown(error)
+    }
+}
+
+fn unknown(error: UbaaError) -> UbaaError {
+    error.with_write_outcome_unknown(UNKNOWN_MESSAGE)
 }
 
 fn yuan_cents(raw: &str) -> Option<u32> {
-    let (whole, fraction) = raw.split_once('.').unwrap_or((raw, ""));
-    if whole.is_empty()
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || fraction.len() > 2
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-        || (raw.contains('.') && fraction.is_empty())
-    {
+    if raw.starts_with('-') || raw.ends_with('.') {
         return None;
     }
-    let fraction = match fraction.len() {
-        0 => 0,
-        1 => fraction.parse::<u32>().ok()? * 10,
-        _ => fraction.parse().ok()?,
-    };
-    whole
-        .parse::<u32>()
-        .ok()?
-        .checked_mul(100)?
-        .checked_add(fraction)
+    u32::try_from(scaled(raw, Scale::Cents).ok()?).ok()
 }
 
 fn amount(value: &Value) -> Option<u32> {
@@ -68,7 +72,7 @@ fn amount(value: &Value) -> Option<u32> {
 }
 
 fn endpoint(origin: &str, path: &str) -> Result<Url> {
-    Url::parse(&format!("{origin}{path}")).map_err(|_| invalid())
+    Url::parse(&format!("{origin}{path}")).map_err(|_| invalid("endpoint_invalid"))
 }
 
 fn trusted(url: &Url, host: &str, path: &str) -> bool {
@@ -97,45 +101,51 @@ async fn navigate(runtime: &mut ClientRuntime, url: &Url) -> Result<HttpResponse
         .await?;
     runtime.ensure_session_revision()?;
     if !same_url(url.as_str(), &response.final_url) {
-        return Err(invalid());
+        return Err(invalid("redirect_target_invalid"));
     }
     Ok(response)
 }
 
 pub(crate) async fn login(runtime: &mut ClientRuntime) -> Result<()> {
-    let mut sso = endpoint("https://sso.buaa.edu.cn", "/login")?;
+    let mut sso =
+        Url::parse(crate::upstream::SSO_LOGIN_URL).map_err(|_| invalid("endpoint_invalid"))?;
     sso.query_pairs_mut().append_pair("service", PASS);
-    let callback = redirect(&sso, &navigate(runtime, &sso).await?)?;
+    let callback = redirect(&navigate(runtime, &sso).await?)?;
     if !trusted(&callback, "pass.cc-pay.cn", "/login")
         || single_parameter(&callback, "ticket").is_none()
     {
-        return Err(invalid());
+        return Err(invalid("redirect_target_invalid"));
     }
     let response = navigate(runtime, &callback).await?;
-    // Pass also serves an HTML login shell at this URL. The next protected API
-    // must validate the session; the shell itself says nothing about login.
+    // 登录地址可能只返回 HTML 外壳，后续受保护接口仍须验证认证状态。
     if response.status == 200 {
         return Ok(());
     }
-    let home = redirect(&callback, &response)?;
+    let home = redirect(&response).map_err(UbaaError::with_business_authentication)?;
     if !trusted(&home, "mall.cc-pay.cn", "/") || home.query().is_some() {
-        return Err(invalid());
+        return Err(invalid("redirect_target_invalid"));
     }
-    if navigate(runtime, &home).await?.status != 200 {
-        return Err(auth_required());
+    let response = navigate(runtime, &home).await?;
+    if response.status != 200 {
+        return Err(
+            super::http::http_status_error(&response, "航财通").with_business_authentication()
+        );
     }
     Ok(())
 }
 
-fn redirect(base: &Url, response: &HttpResponse) -> Result<Url> {
-    if response.status == 200 || matches!(response.status, 401 | 403) {
-        return Err(auth_required());
+fn redirect(response: &HttpResponse) -> Result<Url> {
+    if response.status == 200 || response.status == 401 {
+        return Err(auth_required().with_response(&response.body, Some(response.status)));
     }
-    if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-        return Err(invalid());
+    if !super::http::is_redirect_status(response.status) {
+        return Err(super::http::http_status_error(response, "航财通"));
     }
-    base.join(response.header_first("location").ok_or_else(invalid)?)
-        .map_err(|_| invalid())
+    super::http::response_redirect_url(response, crate::domain::ConnectionMode::Direct, false)
+        .map_err(|_| {
+            invalid("redirect_target_invalid")
+                .with_diagnostic("redirect", "redirect_target_invalid")
+        })
 }
 
 fn api_url(
@@ -148,7 +158,10 @@ fn api_url(
     let t = runtime
         .now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
+        .map_err(|_| {
+            UbaaError::invalid_input("请检查设备时间")
+                .with_diagnostic("request", "timestamp_invalid")
+        })?
         .as_millis();
     let mut q = url.query_pairs_mut();
     if origin == CASHIER {
@@ -170,36 +183,53 @@ fn api_headers(request: HttpRequest, cashier: bool) -> HttpRequest {
     }
 }
 
-fn raw_json(response: &HttpResponse, expected: &str) -> Result<Value> {
+fn parse_response<T>(
+    response: &HttpResponse,
+    expected: &str,
+    parse: impl FnOnce(&Value) -> Result<T>,
+) -> Result<T> {
+    let status = response.status;
+    let body = &response.body;
     if !same_url(&response.final_url, expected) {
-        return Err(invalid());
+        return Err(invalid("response_url_mismatch").with_http_status(status));
     }
-    if matches!(response.status, 401 | 403) {
-        return Err(auth_required());
+    if status == 401 {
+        return Err(auth_required()
+            .with_business_authentication()
+            .with_response(body, Some(status)));
     }
-    if response.status != 200 && response.status != 406 {
-        return Err(invalid());
+    if !matches!(status, 200 | 406) {
+        return Err(super::http::http_status_error(response, "航财通"));
     }
-    let v: Value = serde_json::from_slice(&response.body).map_err(|_| invalid())?;
-    if v["type"].as_u64() == Some(401) {
-        return Err(auth_required());
+    let v: Value = serde_json::from_slice(body).map_err(|error| {
+        UbaaError::json_error(&error, "航财通响应不是有效的 JSON", body).with_http_status(status)
+    })?;
+    if status == 406 && v["type"].as_u64() != Some(406) {
+        return Err(invalid("conflict_response_invalid").with_response(body, Some(status)));
     }
-    Ok(v)
+    let result = if v["type"].as_u64() == Some(401) {
+        Err(auth_required().with_business_authentication())
+    } else {
+        parse(&v)
+    };
+    // 仅在失败时投影状态、长度、响应类别与类型信息，禁止携带支付正文。
+    result.map_err(|e| e.with_business_response(body, Some(status), "type"))
 }
 
 fn data(v: &Value) -> Result<&Value> {
     if v["type"].as_u64() == Some(200) && v["success"].as_bool() == Some(true) {
-        return v.get("data").ok_or_else(invalid);
+        return v.get("data").ok_or_else(|| invalid("data_missing"));
     }
-    Err(invalid())
+    Err(invalid("envelope_invalid"))
 }
 
-async fn read(
+async fn read<T>(
     runtime: &mut ClientRuntime,
     origin: &str,
     path: &str,
     params: &[(&str, &str)],
-) -> Result<Value> {
+    parse: impl FnOnce(&Value) -> Result<T>,
+) -> Result<T> {
     let url = api_url(runtime, origin, path, params)?;
     let response = runtime
         .request_with_pre_send_check(
@@ -208,26 +238,28 @@ async fn read(
         )
         .await?;
     runtime.ensure_session_revision()?;
-    let v = raw_json(&response, url.as_str())?;
-    Ok(data(&v)?.clone())
+    parse_response(&response, url.as_str(), |v| parse(data(v)?))
 }
 
+pub(crate) fn valid_identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+#[track_caller]
 fn identifier(v: &Value) -> Result<&str> {
-    v.as_str()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() <= 128
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        })
-        .ok_or_else(invalid)
+    match v.as_str().filter(|s| valid_identifier(s)) {
+        Some(value) => Ok(value),
+        None => Err(invalid("identifier_invalid")),
+    }
 }
 
-pub(crate) async fn item(runtime: &mut ClientRuntime) -> Result<String> {
-    let result = read(runtime, MALL, "/api/payment_items", &[("pageSize", "-1")]).await?;
+fn item(result: &Value) -> Result<String> {
     let mut matches = result["data"]
         .as_array()
-        .ok_or_else(invalid)?
+        .ok_or_else(|| invalid("items_invalid"))?
         .iter()
         .filter(|r| {
             r["code"]
@@ -237,36 +269,55 @@ pub(crate) async fn item(runtime: &mut ClientRuntime) -> Result<String> {
         });
     let item = matches
         .next()
-        .ok_or_else(|| unavailable("航财通当前没有可用的校园卡充值项目"))?;
+        .ok_or_else(|| unavailable("item_unavailable", "航财通当前没有可用的校园卡充值项目"))?;
     if matches.next().is_some() {
-        return Err(invalid());
+        return Err(invalid("item_ambiguous"));
     }
     Ok(identifier(&item["id"])?.to_owned())
 }
 
 pub(crate) async fn balance(runtime: &mut ClientRuntime) -> Result<u32> {
     let student = runtime.account_name().ok_or_else(auth_required)?;
-    let result = read(
+    read(
         runtime,
         PASS_ORIGIN,
         "/api/campus_card/balance",
         &[("stuNo", &student)],
+        |result| {
+            let raw = result["balance"].as_str().ok_or_else(|| {
+                invalid("balance_invalid").with_json_field(
+                    "balance",
+                    "string",
+                    result.get("balance"),
+                )
+            })?;
+            yuan_cents(raw).ok_or_else(|| invalid("balance_amount_invalid"))
+        },
     )
-    .await?;
-    result["balance"]
-        .as_str()
-        .and_then(yuan_cents)
-        .ok_or_else(invalid)
+    .await
 }
 
 pub(crate) async fn bound_wallets(runtime: &mut ClientRuntime) -> Result<Vec<String>> {
-    let result = read(runtime, PASS_ORIGIN, "/api/bound_ec_tokens", &[]).await?;
+    read(
+        runtime,
+        PASS_ORIGIN,
+        "/api/bound_ec_tokens",
+        &[],
+        wallet_codes,
+    )
+    .await
+}
+
+fn wallet_codes(result: &Value) -> Result<Vec<String>> {
     let mut codes = Vec::new();
-    for row in result.as_array().ok_or_else(invalid)? {
+    for row in result
+        .as_array()
+        .ok_or_else(|| invalid("wallet_list_invalid"))?
+    {
         match row["isDeleted"].as_bool() {
             Some(true) => continue,
             Some(false) => {}
-            None => return Err(invalid()),
+            None => return Err(invalid("wallet_state_invalid")),
         }
         let code = identifier(&row["nickName"])?;
         if !codes.iter().any(|existing| existing == code) {
@@ -276,31 +327,17 @@ pub(crate) async fn bound_wallets(runtime: &mut ClientRuntime) -> Result<Vec<Str
     Ok(codes)
 }
 
-struct Wallets {
-    codes: Vec<String>,
-    pay_way: Option<String>,
-}
-
-async fn wallets(runtime: &mut ClientRuntime, item: &str) -> Result<Wallets> {
-    let result = read(
-        runtime,
-        CASHIER,
-        "/api/pay_ways",
-        &[("payScene", ""), ("goodsId", item)],
-    )
-    .await?;
-    let mut codes = Vec::new();
-    if let Some(value) = result.get("ecCode").filter(|v| !v.is_null()) {
-        for code in value.as_array().ok_or_else(invalid)? {
-            let code = identifier(code)?.to_owned();
-            if !codes.contains(&code) {
-                codes.push(code);
-            }
-        }
+fn pay_way(result: &Value, wallet: &str) -> Result<String> {
+    let codes = result["ecCode"].as_array().ok_or_else(|| {
+        invalid("wallet_codes_invalid").with_json_field("ecCode", "array", result.get("ecCode"))
+    })?;
+    let mut available = false;
+    for code in codes {
+        available |= identifier(code)? == wallet;
     }
     let mut tokens = result["normal"]
         .as_array()
-        .ok_or_else(invalid)?
+        .ok_or_else(|| invalid("pay_ways_invalid"))?
         .iter()
         .filter(|v| v["name"].as_str() == Some("ecpay_token"));
     let pay_way = tokens
@@ -308,12 +345,11 @@ async fn wallets(runtime: &mut ClientRuntime, item: &str) -> Result<Wallets> {
         .map(|v| identifier(&v["id"]).map(str::to_owned))
         .transpose()?;
     if tokens.next().is_some() {
-        return Err(invalid());
+        return Err(invalid("pay_way_ambiguous"));
     }
-    if pay_way.is_none() {
-        codes.clear();
-    }
-    Ok(Wallets { codes, pay_way })
+    pay_way
+        .filter(|_| available)
+        .ok_or_else(|| unavailable("wallet_unavailable", "选中的数币钱包已不可用，请重新选择"))
 }
 
 enum Order {
@@ -324,25 +360,33 @@ enum Order {
 fn order_response(v: &Value) -> Result<Order> {
     match (v["type"].as_u64(), v["sub_type"].as_u64()) {
         (Some(200), _) => {
-            let url = Url::parse(data(v)?["cashierUrl"].as_str().ok_or_else(invalid)?)
-                .map_err(|_| invalid())?;
+            let url = Url::parse(
+                data(v)?["cashierUrl"]
+                    .as_str()
+                    .ok_or_else(|| invalid("cashier_url_missing"))?,
+            )
+            .map_err(|_| invalid("cashier_url_invalid"))?;
             if !trusted(&url, "cashier.cc-pay.cn", "/cashier") {
-                return Err(invalid());
+                return Err(invalid("redirect_target_invalid"));
             }
-            let id = single_parameter(&url, "id").ok_or_else(invalid)?;
-            identifier(&json!(id))?;
+            let id =
+                single_parameter(&url, "id").ok_or_else(|| invalid("transaction_id_missing"))?;
+            if !valid_identifier(&id) {
+                return Err(invalid("transaction_id_invalid"));
+            }
             Ok(Order::Checkout(id))
         }
         (Some(406), Some(4_060_003)) => Ok(Order::ReplaceOld),
         (Some(406), Some(4_060_002)) => Err(unavailable(
+            "order_conflict",
             "航财通有其他待支付订单，请到交费记录处理后再试",
         )),
-        _ => Err(unknown()),
+        _ => Err(invalid("order_response_invalid")),
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum BillOutcome {
+enum BillOutcome {
     Paid,
     Syncing,
     Pending,
@@ -356,34 +400,29 @@ fn bill_outcome(v: &Value, bill: &str, item: &str, tx: &str, cents: u32) -> Resu
         || v["fromType"].as_str() != Some(KIND)
         || amount(&v["money"]) != Some(cents)
     {
-        return Err(invalid());
+        return Err(invalid("bill_mismatch"));
     }
     match v["status"].as_str() {
         Some("0") => Ok(BillOutcome::Pending),
         Some("1") => Ok(BillOutcome::Paid),
         Some("2") => Ok(BillOutcome::Syncing),
         Some("3") => Ok(BillOutcome::Closed),
-        _ => Err(invalid()),
+        _ => Err(invalid("bill_status_invalid")),
     }
 }
 
-async fn write(runtime: &mut ClientRuntime, request: HttpRequest) -> Result<Value> {
+async fn write<T>(
+    runtime: &mut ClientRuntime,
+    request: HttpRequest,
+    parse: impl FnOnce(&Value) -> Result<T>,
+) -> Result<T> {
     let url = request.url.clone();
-    let response = runtime
-        .request_non_idempotent_with_pre_send_check(
-            request,
-            ClientRuntime::check_authentication_scope,
-        )
-        .await
-        .map_err(|error| {
-            if runtime.take_non_idempotent_boundary_crossed() {
-                unknown()
-            } else {
-                error
-            }
-        })?;
-    runtime.ensure_session_revision().map_err(|_| unknown())?;
-    raw_json(&response, &url).map_err(|_| unknown())
+    let (response, sent) = runtime
+        .request_non_idempotent_with_send_state(request)
+        .await;
+    let response = response.map_err(|error| if sent { unknown(error) } else { error })?;
+    runtime.ensure_session_revision().map_err(unknown)?;
+    parse_response(&response, &url, parse).map_err(checkout_error)
 }
 
 async fn create(
@@ -394,7 +433,7 @@ async fn create(
 ) -> Result<String> {
     let url = api_url(runtime, MALL, "/api/payment", &[])?;
     let money = serde_json::from_str::<Value>(&format!("{}.{:02}", cents / 100, cents % 100))
-        .map_err(|_| invalid())?;
+        .map_err(|_| invalid("payment_amount_invalid"))?;
     for choice in ["", "close-old"] {
         let body = json!({"targetId":"mall_id","targetType":"mall","money":money,"itemId":item,
             "feeInfo":identity.to_string(),"fromType":KIND,"choice":choice});
@@ -403,118 +442,167 @@ async fn create(
             false,
         )
         .with_header("Content-Type", "application/json;charset=UTF-8");
-        let v = write(runtime, request).await?;
-        match order_response(&v) {
-            Ok(Order::Checkout(id)) => return Ok(id),
-            Ok(Order::ReplaceOld) if choice.is_empty() => {}
-            Ok(Order::ReplaceOld) => break,
-            Err(error) if error.code == ErrorCode::BusinessUnavailable => return Err(error),
-            Err(_) => return Err(unknown()),
+        match write(runtime, request, order_response).await? {
+            Order::Checkout(id) => return Ok(id),
+            Order::ReplaceOld if choice.is_empty() => {}
+            Order::ReplaceOld => break,
         }
     }
-    Err(unavailable("航财通仍有待支付订单，请到交费记录处理后再试"))
+    Err(unavailable(
+        "old_order_still_open",
+        "航财通仍有待支付订单，请到交费记录处理后再试",
+    ))
 }
 
-async fn verify_checkout(
-    runtime: &mut ClientRuntime,
-    tx: &str,
-    item: &str,
-    cents: u32,
-) -> Result<String> {
-    let details = read(runtime, CASHIER, "/transaction", &[("id", tx)]).await?;
+enum Checkout {
+    AwaitingPayment(String),
+    AlreadyPaid(String),
+}
+
+fn verify_checkout(details: &Value, tx: &str, item: &str, cents: u32) -> Result<Checkout> {
+    let status = details["status"].as_str();
     if details["id"].as_str() != Some(tx)
         || details["goodsId"].as_str() != Some(item)
         || amount(&details["money"]) != Some(cents)
         || details["currency"].as_str() != Some("CNY")
-        || details["status"].as_str() != Some("wait_payer_pay")
     {
-        return Err(unavailable(
-            "航财通订单的金额、项目或状态无法核对，未发起扣款",
-        ));
+        return Err(if status == Some("wait_payer_pay") {
+            unavailable(
+                "checkout_mismatch",
+                "航财通订单的金额或项目无法核对，未发起扣款",
+            )
+        } else {
+            invalid("checkout_mismatch")
+        });
     }
-    let url =
-        Url::parse(details["returnUrl"].as_str().ok_or_else(invalid)?).map_err(|_| invalid())?;
-    if !trusted(&url, "mall.cc-pay.cn", "/transaction_result") {
-        return Err(invalid());
+    let url = details["returnUrl"]
+        .as_str()
+        .and_then(|s| Url::parse(s).ok())
+        .filter(|url| trusted(url, "mall.cc-pay.cn", "/transaction_result"))
+        .ok_or_else(|| invalid("return_url_invalid"))?;
+    let bill = single_parameter(&url, "billId")
+        .filter(|bill| valid_identifier(bill) && details["targetOrderId"].as_str() == Some(bill))
+        .ok_or_else(|| invalid("bill_id_mismatch"))?;
+    match status {
+        Some("wait_payer_pay") => Ok(Checkout::AwaitingPayment(bill)),
+        Some("success") => Ok(Checkout::AlreadyPaid(bill)),
+        _ => Err(invalid("checkout_status_unknown")),
     }
-    let bill = single_parameter(&url, "billId").ok_or_else(invalid)?;
-    identifier(&json!(bill))?;
-    if details["targetOrderId"].as_str() != Some(bill.as_str()) {
-        return Err(invalid());
+}
+
+fn identity(info: &Value, account: Option<&str>) -> Result<Value> {
+    let student = info["stuNo"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| invalid("student_number_invalid"))?;
+    let name = info["realName"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| invalid("real_name_invalid"))?;
+    if Some(student) != account {
+        return Err(account_mismatch());
     }
-    Ok(bill)
+    Ok(json!({"stuNo":student,"realName":name}))
 }
 
 pub(crate) async fn recharge(
     runtime: &mut ClientRuntime,
-    item: &str,
     cents: u32,
     wallet: &str,
-) -> Result<BillOutcome> {
+) -> Result<CampusCardPayment> {
+    let item = read(
+        runtime,
+        MALL,
+        "/api/payment_items",
+        &[("pageSize", "-1")],
+        item,
+    )
+    .await?;
+    let item = item.as_str();
+    let account = runtime.account_name();
     let identity = read(
         runtime,
         MALL,
         "/api/bill/note/feeInfo",
         &[("fromType", KIND)],
+        |data| identity(data, account.as_deref()),
     )
     .await?;
-    let student = identity["stuNo"]
-        .as_str()
-        .filter(|v| !v.is_empty())
-        .ok_or_else(invalid)?;
-    let name = identity["realName"]
-        .as_str()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or_else(invalid)?;
-    if Some(student) != runtime.account_name().as_deref() {
-        return Err(auth_required());
-    }
-    let available = wallets(runtime, item).await?;
-    if !available.codes.iter().any(|code| code == wallet) {
-        return Err(unavailable("选中的数币钱包已不可用，请重新选择"));
-    }
-    let pay_way = available.pay_way.ok_or_else(invalid)?;
-    let tx = create(
-        runtime,
-        item,
-        cents,
-        &json!({"stuNo":student,"realName":name}),
-    )
-    .await?;
-    let bill = verify_checkout(runtime, &tx, item, cents).await?;
-    let url = api_url(
+    let pay_way = read(
         runtime,
         CASHIER,
-        "/transaction/pay",
-        &[
-            ("id", &tx),
-            ("payWayId", &pay_way),
-            ("phoneNumber", ""),
-            ("ecCode", wallet),
-        ],
-    )?;
-    // 无论支付端返回什么，成功与否以同一商城订单的只读状态为准。
-    let _ = write(runtime, api_headers(HttpRequest::get(url.as_str()), true)).await;
-    for delay in [0, 500, 1_000] {
+        "/api/pay_ways",
+        &[("payScene", ""), ("goodsId", item)],
+        |data| pay_way(data, wallet),
+    )
+    .await?;
+    let tx = create(runtime, item, cents, &identity).await?;
+    let checkout = read(runtime, CASHIER, "/transaction", &[("id", &tx)], |data| {
+        verify_checkout(data, &tx, item, cents)
+    })
+    .await
+    .map_err(checkout_error)?;
+
+    let mut payment_failure = None;
+    let already_paid = matches!(checkout, Checkout::AlreadyPaid(_));
+    let bill = match checkout {
+        Checkout::AlreadyPaid(bill) => bill,
+        Checkout::AwaitingPayment(bill) => {
+            let url = api_url(
+                runtime,
+                CASHIER,
+                "/transaction/pay",
+                &[
+                    ("id", &tx),
+                    ("payWayId", &pay_way),
+                    ("phoneNumber", ""),
+                    ("ecCode", wallet),
+                ],
+            )?;
+            // 收银台应答丢失时只回查同一商城订单，不重发扣款。
+            if let Err(error) = write(
+                runtime,
+                api_headers(HttpRequest::get(url.as_str()), true),
+                |_| Ok(()),
+            )
+            .await
+            {
+                if error.code != ErrorCode::OutcomeUnknown {
+                    return Err(error);
+                }
+                payment_failure = Some(error);
+            }
+            bill
+        }
+    };
+    for (i, delay) in BILL_DELAYS.into_iter().enumerate() {
         if delay != 0 {
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         }
-        if let Ok(result) = read(
+        let result = read(
             runtime,
             MALL,
             "/api/check_pay_result/by_sys",
             &[("billId", &bill)],
+            |data| bill_outcome(data, &bill, item, &tx, cents),
         )
-        .await
-        {
-            match bill_outcome(&result, &bill, item, &tx, cents) {
-                Ok(outcome @ (BillOutcome::Paid | BillOutcome::Syncing)) => return Ok(outcome),
-                Ok(BillOutcome::Closed) => return Err(unavailable("航财通订单已关闭")),
-                _ => {}
+        .await;
+        match result {
+            Ok(BillOutcome::Paid) => return Ok(CampusCardPayment::Paid),
+            Ok(BillOutcome::Syncing) => return Ok(CampusCardPayment::Syncing),
+            Ok(BillOutcome::Closed) if already_paid => {
+                return Err(unknown(invalid("checkout_bill_status_conflict")));
             }
+            Ok(BillOutcome::Closed) => return Err(unavailable("bill_closed", "航财通订单已关闭")),
+            Ok(BillOutcome::Pending) => {}
+            Err(error) if i + 1 < BILL_DELAYS.len() && error.is_transient_transport_error() => {}
+            Err(error) => return Err(unknown(error)),
         }
     }
-    Err(unknown())
+    // 商城仍未同步时优先报告扣款时的实际错误，不用轮询状态替换原始原因。
+    Err(payment_failure.unwrap_or_else(|| {
+        UbaaError::outcome_unknown(UNKNOWN_MESSAGE).with_diagnostic("confirmation", "bill_pending")
+    }))
 }
 
 #[cfg(test)]
