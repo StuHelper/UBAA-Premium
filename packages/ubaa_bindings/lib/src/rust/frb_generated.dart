@@ -15539,14 +15539,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeCampusMetrics dco_decode_bridge_campus_metrics(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeCampusMetrics(
       networkBalance: dco_decode_bridge_campus_amount_metric(arr[0]),
       cardBalance: dco_decode_bridge_campus_amount_metric(arr[1]),
-      unreadMail: dco_decode_bridge_campus_count_metric(arr[2]),
-      borrowedBooks: dco_decode_bridge_campus_count_metric(arr[3]),
-      cloudStorageRemaining: dco_decode_bridge_campus_amount_metric(arr[4]),
+      onlineCardCampus: dco_decode_opt_box_autoadd_campus_area(arr[2]),
+      unreadMail: dco_decode_bridge_campus_count_metric(arr[3]),
+      borrowedBooks: dco_decode_bridge_campus_count_metric(arr[4]),
+      cloudStorageRemaining: dco_decode_bridge_campus_amount_metric(arr[5]),
     );
   }
 
@@ -26290,6 +26291,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     var var_cardBalance = sse_decode_bridge_campus_amount_metric(deserializer);
+    var var_onlineCardCampus = sse_decode_opt_box_autoadd_campus_area(
+      deserializer,
+    );
     var var_unreadMail = sse_decode_bridge_campus_count_metric(deserializer);
     var var_borrowedBooks = sse_decode_bridge_campus_count_metric(deserializer);
     var var_cloudStorageRemaining = sse_decode_bridge_campus_amount_metric(
@@ -26298,6 +26302,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return BridgeCampusMetrics(
       networkBalance: var_networkBalance,
       cardBalance: var_cardBalance,
+      onlineCardCampus: var_onlineCardCampus,
       unreadMail: var_unreadMail,
       borrowedBooks: var_borrowedBooks,
       cloudStorageRemaining: var_cloudStorageRemaining,
@@ -38684,6 +38689,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_campus_amount_metric(self.networkBalance, serializer);
     sse_encode_bridge_campus_amount_metric(self.cardBalance, serializer);
+    sse_encode_opt_box_autoadd_campus_area(self.onlineCardCampus, serializer);
     sse_encode_bridge_campus_count_metric(self.unreadMail, serializer);
     sse_encode_bridge_campus_count_metric(self.borrowedBooks, serializer);
     sse_encode_bridge_campus_amount_metric(

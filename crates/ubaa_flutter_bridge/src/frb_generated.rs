@@ -19780,6 +19780,8 @@ impl SseDecode for crate::api::campus::BridgeCampusMetrics {
             <crate::api::campus::BridgeCampusAmountMetric>::sse_decode(deserializer);
         let mut var_cardBalance =
             <crate::api::campus::BridgeCampusAmountMetric>::sse_decode(deserializer);
+        let mut var_onlineCardCampus =
+            <Option<crate::api::mirrors::CampusArea>>::sse_decode(deserializer);
         let mut var_unreadMail =
             <crate::api::campus::BridgeCampusCountMetric>::sse_decode(deserializer);
         let mut var_borrowedBooks =
@@ -19789,6 +19791,7 @@ impl SseDecode for crate::api::campus::BridgeCampusMetrics {
         return crate::api::campus::BridgeCampusMetrics {
             network_balance: var_networkBalance,
             card_balance: var_cardBalance,
+            online_card_campus: var_onlineCardCampus,
             unread_mail: var_unreadMail,
             borrowed_books: var_borrowedBooks,
             cloud_storage_remaining: var_cloudStorageRemaining,
@@ -32885,6 +32888,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::campus::BridgeCampusMetrics {
         [
             self.network_balance.into_into_dart().into_dart(),
             self.card_balance.into_into_dart().into_dart(),
+            self.online_card_campus.into_into_dart().into_dart(),
             self.unread_mail.into_into_dart().into_dart(),
             self.borrowed_books.into_into_dart().into_dart(),
             self.cloud_storage_remaining.into_into_dart().into_dart(),
@@ -42309,6 +42313,7 @@ impl SseEncode for crate::api::campus::BridgeCampusMetrics {
             serializer,
         );
         <crate::api::campus::BridgeCampusAmountMetric>::sse_encode(self.card_balance, serializer);
+        <Option<crate::api::mirrors::CampusArea>>::sse_encode(self.online_card_campus, serializer);
         <crate::api::campus::BridgeCampusCountMetric>::sse_encode(self.unread_mail, serializer);
         <crate::api::campus::BridgeCampusCountMetric>::sse_encode(self.borrowed_books, serializer);
         <crate::api::campus::BridgeCampusAmountMetric>::sse_encode(

@@ -83,6 +83,9 @@ class BridgeCampusMetricFailure {
 class BridgeCampusMetrics {
   final BridgeCampusAmountMetric networkBalance;
   final BridgeCampusAmountMetric cardBalance;
+
+  /// 本次在线余额的实际来源。缓存中的余额只供展示，没有在线来源。
+  final CampusArea? onlineCardCampus;
   final BridgeCampusCountMetric unreadMail;
   final BridgeCampusCountMetric borrowedBooks;
   final BridgeCampusAmountMetric cloudStorageRemaining;
@@ -90,6 +93,7 @@ class BridgeCampusMetrics {
   const BridgeCampusMetrics({
     required this.networkBalance,
     required this.cardBalance,
+    this.onlineCardCampus,
     required this.unreadMail,
     required this.borrowedBooks,
     required this.cloudStorageRemaining,
@@ -99,6 +103,7 @@ class BridgeCampusMetrics {
   int get hashCode =>
       networkBalance.hashCode ^
       cardBalance.hashCode ^
+      onlineCardCampus.hashCode ^
       unreadMail.hashCode ^
       borrowedBooks.hashCode ^
       cloudStorageRemaining.hashCode;
@@ -110,6 +115,7 @@ class BridgeCampusMetrics {
           runtimeType == other.runtimeType &&
           networkBalance == other.networkBalance &&
           cardBalance == other.cardBalance &&
+          onlineCardCampus == other.onlineCardCampus &&
           unreadMail == other.unreadMail &&
           borrowedBooks == other.borrowedBooks &&
           cloudStorageRemaining == other.cloudStorageRemaining;
