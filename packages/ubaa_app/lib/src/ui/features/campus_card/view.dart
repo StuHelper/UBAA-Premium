@@ -100,13 +100,19 @@ class _CampusCardViewState extends State<CampusCardView> {
 
   Future<void> _loadBalance() async {
     final revision = ++_balanceRevision;
+    final generation = _card.generation.value;
     setState(() {
       _balanceLoading = true;
       _balanceError = null;
     });
     try {
       final value = await _card.service!.balance();
-      if (mounted && revision == _balanceRevision) _balance = value;
+      if (!mounted ||
+          revision != _balanceRevision ||
+          generation != _card.generation.value)
+        return;
+      _balance = value;
+      _card.observeRechargeBalance(value);
     } on Object catch (error) {
       if (!mounted || revision != _balanceRevision) return;
       _balance = null;

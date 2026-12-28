@@ -37,7 +37,7 @@ class CampusCardHome {
   int _accountRevision = 0;
   ValueListenable<CampusAccountOverview>? _overview;
   (CampusMetrics?, bool)? _observed;
-  DateTime? _paymentEndedAt;
+  DateTime? _discardThrough;
   DateTime? _latestMetricAt;
   DateTime? _expiresAt;
   Timer? _expiry;
@@ -88,7 +88,7 @@ class CampusCardHome {
     settingsIssue = null;
     if (accountChanged) {
       _accountRevision++;
-      _paymentEndedAt = null;
+      _discardThrough = null;
       _latestMetricAt = null;
       _reviewReady = false;
       message = null;
@@ -163,6 +163,15 @@ class CampusCardHome {
     _expiresAt = null;
   }
 
+  /// 航财通的新读数只能撤销旧提醒，重新启用仍需门户在线确认。
+  void observeRechargeBalance(int cents) {
+    if (_disposed || settings == null || settings!.promptsFor(cents)) return;
+    _discardThrough = now();
+    _invalidateBalance();
+    _refresh = null;
+    changed();
+  }
+
   void _overviewChanged() {
     if (observeMetrics(_overview!.value.metrics)) changed();
   }
@@ -195,7 +204,7 @@ class CampusCardHome {
         settings == null ||
         metrics?.onlineCardCampus != CampusArea.beijing ||
         reading is! CampusMetricValue<CampusAmount> ||
-        (_paymentEndedAt != null && !at.isAfter(_paymentEndedAt!))) {
+        (_discardThrough != null && !at.isAfter(_discardThrough!))) {
       return;
     }
     final value = reading.value;
@@ -327,7 +336,7 @@ class CampusCardHome {
       if (!_sameAccount(account)) return;
       _reviewFailure(error, _unknown);
     }
-    _paymentEndedAt = now();
+    _discardThrough = now();
     // 阻止付款前已经发出的门户查询迟到后填回旧余额。
     metricsSlot()
       ?..markStale()

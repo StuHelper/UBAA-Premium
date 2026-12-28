@@ -324,6 +324,26 @@ void main() {
     });
   }
 
+  testWidgets('详情页读取较高余额后，首页快捷充值和旧按钮回调均失效', (tester) async {
+    final portal = _Portal();
+    final payments = _Payments();
+    await _open(tester, portal, payments);
+    final quickPay = find.widgetWithText(FilledButton, '充值 ¥50');
+    final old = tester.widget<FilledButton>(quickPay).onPressed!;
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    expect(find.text('¥42.00'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(quickPay, findsNothing);
+    old();
+    await tester.pumpAndSettle();
+    expect(payments.submitted, isEmpty);
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    expect(quickPay, findsOneWidget);
+  });
+
   testWidgets('刷新时收起旧提示；余额等于阈值或门户查询失败不出现按钮', (tester) async {
     final portal = _Portal();
     final payments = _Payments();
