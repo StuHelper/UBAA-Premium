@@ -90,7 +90,7 @@ Android、iOS、HarmonyOS 和 macOS 使用系统分享面板，Windows 和 Linux
 | 校园邮箱（`mail`） | 遥测合同与诊断域使用 `Feature::Mail`（`mail`）。IMAP/SMTP 为原始 TCP 直连，不进入 `raw_http` 采集；客户端专用密码（受保护内存值、脱敏 `Debug`）、`Message-ID`、邮箱地址（`email`/`mail` 字段）以及邮件主题、正文和附件内容不进入日志、遥测或错误原文。邮箱认证拒绝记录固定诊断（`mail` / `mail_authentication_failed`），不触发学校 SSO 重登；发信 `OutcomeUnknown` 不记为成功遥测 |
 | 日程、缓存、应用服务、启动与平台能力 | 本地失败位置、缓存具体类别、初始化阶段和可取得的固定本地原因；SQLite 锁忙的 `cause` 为 `cacheBusy` |
 
-校园卡的 `checkout_mismatch` 表示收银台的订单信息无法核对。`bill_mismatch` 表示商城回执与预期交易不一致，`bill_pending` 表示有限次回查后仍未确认付款。遇到这些问题时不要根据余额变化判定支付成功。完整报告会遮蔽航财通身份、余额、钱包、交易编号和支付链接。非空的非结构化支付响应不导出正文，仍保留 HTTP 状态、耗时和响应长度。
+校园卡的 `checkout_mismatch` 表示收银台的订单信息无法核对。`bill_mismatch` 表示商城回执与预期交易不一致，`bill_pending` 表示有限次回查后仍未确认付款。遇到这些问题时不要根据余额变化判定支付成功。完整报告会遮蔽航财通身份、余额、钱包、交易编号和支付链接。航财通响应中的字符串只保留已确认的固定状态、币种和业务标识，隐藏含有支付链接或残缺 JSON 的自由文本。非结构化支付响应不导出正文，仍保留 HTTP 状态、耗时和响应长度。
 
 字段校验的原因码可以包含固定字段名、预期类型和实际类型，例如 `rows_expected_array_got_string` 表示 `rows` 需要数组，实际返回字符串；`xnxqdm_expected_text_got_missing` 表示学期字段缺失。字段名来自源码常量，字段值不导出。
 

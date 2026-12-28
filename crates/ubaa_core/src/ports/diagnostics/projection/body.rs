@@ -128,15 +128,15 @@ pub(in super::super) fn sanitize_json(
             }
         }
         Value::String(text) => {
-            if text.contains("/stu_scan_sign.action?") {
+            if payment && !redact::safe_payment_text(text)
+                || text.contains("/stu_scan_sign.action?")
+            {
                 *text = HIDDEN.into();
             } else if text.trim_start().starts_with(['{', '['])
                 && let Ok(mut nested) = serde_json::from_str(text)
             {
                 sanitize_json(&mut nested, path, pii, payment);
                 *text = nested.to_string();
-            } else if payment && redact::has_payment_reference(text) {
-                *text = HIDDEN.into();
             } else {
                 *text = sanitize_markup(text, path, pii);
             }

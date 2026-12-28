@@ -636,10 +636,16 @@ async fn campus_card_redacts_embedded_links_and_partial_json_in_messages() {
             "type":406,
             "msg":r#"<a href="https://cashier.cc-pay.cn/cashier?id=fixture-private-tx">查看</a>"#,
             "message":r#"{"cashierUrl":"fixture-private-link"#,
+            "errmsg":r#"异常：{"transactionId":"fixture-private-tx"#,
+            "detail":"fixture-private-free-text",
+            "nested":{"status":"success","currency":"CNY"},
             "data":{"text":"link=https://mall.cc-pay.cn/transaction_result?billId=fixture-private-bill"}
         })),
     ]).await;
     assert!(!export.contains("fixture-private-"));
     let report: Value = serde_json::from_str(&export).unwrap();
-    assert_eq!(body(&report["records"][0])["type"], 406);
+    let data = body(&report["records"][0]);
+    assert_eq!(data["type"], 406);
+    assert_eq!(data["nested"]["status"], "success");
+    assert_eq!(data["nested"]["currency"], "CNY");
 }

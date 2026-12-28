@@ -174,17 +174,22 @@ pub(super) fn payment_key(key: &str) -> bool {
     )
 }
 
-// 部分异常消息包含回跳链接或字段赋值，无法保证能按独立 URL 正确拆分。
-pub(super) fn has_payment_reference(text: &str) -> bool {
-    // 能解析的嵌套 JSON 已在调用方递归处理。剩下的片段、HTML 和支付链接不能原样导出。
-    text.trim_start().starts_with(['{', '['])
-        || text.contains('<')
-        || QUERY
-            .captures_iter(text)
-            .any(|p| payment_key(&normalized(&p[2])))
-        || ASSIGNMENT
-            .captures_iter(text)
-            .any(|p| payment_key(&normalized(&p[1])))
+// 航财通的自由文本可能混入订单、HTML 链接或截断的 JSON。
+// 仅保留已证协议中的固定业务值，不依赖识别敏感片段的起止位置。
+pub(super) fn safe_payment_text(text: &str) -> bool {
+    matches!(
+        text,
+        "" | "0"
+            | "1"
+            | "2"
+            | "3"
+            | "wait_payer_pay"
+            | "success"
+            | "CNY"
+            | "ecpay_token"
+            | "buaa_campus_card_recharge"
+            | "campus_card_fee"
+    )
 }
 
 pub(super) fn query_key(key: &str, repair: bool) -> bool {
