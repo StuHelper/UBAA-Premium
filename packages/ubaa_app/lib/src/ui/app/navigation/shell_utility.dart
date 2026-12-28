@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
 import '../../../store/resource_slot.dart';
 import '../../features/bhpan/view.dart';
-import '../../features/campus_card/home.dart';
 import '../../features/campus_card/view.dart';
 import '../../features/cloud_print/access.dart';
 import '../../features/cloud_print/view.dart';
@@ -42,12 +41,11 @@ enum ShellUtility {
   dataPrivacy('数据与隐私'),
   about('关于'),
   campusCard(
-    '校园卡充值',
+    '校园卡',
     wireName: 'campus_card',
     campusEntry: ShellUtilityEntry(
-      shortTitle: '校园卡',
       icon: Icons.credit_card_rounded,
-      description: '使用航财通已绑定的数字人民币钱包充值',
+      description: '出示付款码、查询交易流水和充值',
     ),
   ),
   bhpan(
@@ -215,7 +213,7 @@ class UiShellUtilityBody extends StatelessWidget {
   final bool connecting;
   final BhpanBackHandle bhpanBack;
   final BhpanAccess bhpanAccess;
-  final CampusCardHome campusCard;
+  final CampusCardView campusCard;
   final CloudPrintAccess? cloudPrintAccess;
   final IhomeService? ihomeService;
   final MailAccess? mailAccess;
@@ -231,10 +229,7 @@ class UiShellUtilityBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (page) {
-    ShellUtility.campusCard => CampusCardView(
-      key: ValueKey((scopeKey, campusCard.generation.value)),
-      card: campusCard,
-    ),
+    ShellUtility.campusCard => campusCard,
     ShellUtility.cloudPrint => CloudPrintView(
       key: ValueKey(scopeKey),
       access: cloudPrintAccess,

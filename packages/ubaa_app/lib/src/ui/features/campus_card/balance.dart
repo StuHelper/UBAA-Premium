@@ -136,18 +136,18 @@ class CampusCardBalance extends StatelessWidget {
         ),
         if (compact)
           IconButton(
-            tooltip: '快捷充值设置',
+            tooltip: '支付设置',
             color: accent,
-            icon: const Icon(Icons.tune_rounded),
+            icon: const Icon(Icons.settings_outlined),
             onPressed: onSettings,
           )
         else
           Tooltip(
-            message: '快捷充值设置',
+            message: '支付设置',
             child: TextButton.icon(
               onPressed: onSettings,
-              icon: const Icon(Icons.tune_rounded, size: 17),
-              label: const Text('快捷设置'),
+              icon: const Icon(Icons.settings_outlined, size: 17),
+              label: const Text('支付设置'),
             ),
           ),
       ],

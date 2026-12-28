@@ -15,6 +15,52 @@ pub enum CampusCardPayment {
     Syncing,
 }
 
+/// 本次取回的付款码原图与本人卡信息。图片为支付凭据，不持久化。
+#[derive(Clone, Eq, PartialEq)]
+pub struct CampusCardPayCode {
+    pub name: String,
+    pub student_id: String,
+    pub balance_cents: u32,
+    pub image_png: Vec<u8>,
+    /// 收到取码响应时的 Unix 毫秒时间戳。
+    pub fetched_at: i64,
+}
+
+impl std::fmt::Debug for CampusCardPayCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CampusCardPayCode([已隐藏])")
+    }
+}
+
+/// 航财通的一笔校园卡交易。金额保留原始符号，不据此推断收支。
+#[derive(Clone, Eq, PartialEq)]
+pub struct CampusCardTrade {
+    pub date: String,
+    pub merchant: String,
+    pub kind: String,
+    pub amount_cents: i64,
+    pub balance_cents: i64,
+}
+
+impl std::fmt::Debug for CampusCardTrade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CampusCardTrade([已隐藏])")
+    }
+}
+
+/// 当前页流水。满页时允许继续查询，下一页仍可能为空。
+#[derive(Clone, Eq, PartialEq)]
+pub struct CampusCardTrades {
+    pub items: Vec<CampusCardTrade>,
+    pub has_more: bool,
+}
+
+impl std::fmt::Debug for CampusCardTrades {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CampusCardTrades([已隐藏])")
+    }
+}
+
 /// 门户的身份与学院；Core 使用明确身份选择学业系统。
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

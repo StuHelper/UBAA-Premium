@@ -16,7 +16,9 @@ pub use ubaa_core::facade::app_service::{
     Feature, Platform, Route, Surface, TimingBucket, TimingMetric, UpdateActiveSource,
     UpdateDownloadSource,
 };
-pub use ubaa_core::facade::campus_card::CampusCardPayment;
+pub use ubaa_core::facade::campus_card::{
+    CampusCardPayCode, CampusCardPayment, CampusCardTrade, CampusCardTrades,
+};
 pub use ubaa_core::facade::{
     AccountScope, ActionEligibility, AgendaEditScope, AgendaKind, AgendaSyncAction,
     AgendaSyncPhase, AgendaSyncStatus, BhpanCapabilities, BhpanCapability,
@@ -76,6 +78,30 @@ pub use ubaa_tools::backend::Space;
 pub enum _CampusCardPayment {
     Paid,
     Syncing,
+}
+
+#[frb(mirror(CampusCardPayCode))]
+pub struct _CampusCardPayCode {
+    pub name: String,
+    pub student_id: String,
+    pub balance_cents: u32,
+    pub image_png: Vec<u8>,
+    pub fetched_at: i64,
+}
+
+#[frb(mirror(CampusCardTrade))]
+pub struct _CampusCardTrade {
+    pub date: String,
+    pub merchant: String,
+    pub kind: String,
+    pub amount_cents: i64,
+    pub balance_cents: i64,
+}
+
+#[frb(mirror(CampusCardTrades))]
+pub struct _CampusCardTrades {
+    pub items: Vec<CampusCardTrade>,
+    pub has_more: bool,
 }
 
 #[frb(mirror(CacheError))]

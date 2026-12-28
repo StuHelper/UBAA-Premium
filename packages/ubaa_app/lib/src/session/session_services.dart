@@ -685,7 +685,7 @@ final class _CampusCard implements CampusCardService {
       throw const UiError(
         code: UbaaErrorCode.operationConflict,
         title: '登录状态已变化',
-        message: '请重新打开校园卡充值',
+        message: '请重新打开校园卡',
       );
     }
   }
@@ -696,6 +696,17 @@ final class _CampusCard implements CampusCardService {
     _checkCurrent();
     return value;
   }
+
+  @override
+  Future<CampusCardPayCode> payCode() =>
+      _read(DiagnosticOperation.campusCardPayCode, service.payCode);
+
+  @override
+  Future<CampusCardTrades> trades({required int days, required int page}) =>
+      _read(
+        DiagnosticOperation.campusCardTrades,
+        () => service.trades(days: days, page: page),
+      );
 
   @override
   Future<int> balance() =>

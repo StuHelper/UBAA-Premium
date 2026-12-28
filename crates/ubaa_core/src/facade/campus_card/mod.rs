@@ -1,10 +1,10 @@
-//! 航财通校园卡余额、已绑钱包与充值。业务 Cookie 仅在单次操作内有效。
+//! 航财通校园卡余额、付款码、交易流水与充值。业务 Cookie 仅在单次操作内有效。
 
 use crate::auth::tree::SubsystemKind;
 use crate::cache::CacheQuery;
-pub use crate::domain::CampusCardPayment;
 use crate::domain::ConnectionMode;
-use crate::error::{ErrorCode, Result, UbaaError};
+pub use crate::domain::{CampusCardPayCode, CampusCardPayment, CampusCardTrade, CampusCardTrades};
+use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::features::campus_card as wire;
 use crate::runtime::ClientRuntime;
 
@@ -31,24 +31,38 @@ async fn session(parent: &ClientRuntime) -> Result<ClientRuntime> {
     Ok(runtime)
 }
 
+// 航财通拒绝了本次业务会话。下次手动请求会重新走 CAS，不要求退出学校账号。
+fn card_session_error(mut failure: RoutedError) -> RoutedError {
+    let error = &mut failure.error;
+    if error.is_business_authentication() {
+        error.code = ErrorCode::BusinessUnavailable;
+        error.kind = ErrorKind::Upstream;
+        error.message = "航财通会话已失效，请重新获取".into();
+        failure.error = failure
+            .error
+            .with_diagnostic("authentication", "campus_card_session_expired");
+    }
+    failure
+}
+
 impl UbaaClient {
     async fn campus_card_read<T>(
         &self,
-        read: impl AsyncFn(&mut ClientRuntime) -> Result<T>,
+        read: impl AsyncFn(ClientRuntime) -> Result<T>,
     ) -> RoutedResult<T> {
         let scope = self.account_fence();
         let route = self.resolve_operation(Operation::CampusCard).await?;
         if route.resolution.mode != ConnectionMode::Direct {
             return Err(routed_error(
-                UbaaError::business_unavailable("校园卡充值仅支持直连")
+                UbaaError::business_unavailable("航财通校园卡仅支持直连")
                     .with_diagnostic("route", "pinned_route_mismatch"),
                 route.resolution,
             ));
         }
         let (route, result) = read_with_fallback!(self, route, {
             AccountFence::check_delivery(scope.as_ref())?;
-            let mut runtime = session(&self.runtime_for(route.mode)).await?;
-            read(&mut runtime).await
+            let runtime = session(&self.runtime_for(route.mode)).await?;
+            read(runtime).await
         });
         AccountFence::check_delivery(scope.as_ref()).map_err(|e| routed_error(e, route))?;
         self.finish_routed(route, result)
@@ -68,6 +82,40 @@ impl UbaaClient {
     /// 账号不可用、请求失败或余额无法核对。
     pub async fn campus_card_balance(&self) -> RoutedResult<u32> {
         self.campus_card_read(wire::balance).await
+    }
+
+    /// 核对本人卡后单次获取付款码，不缓存或自动重发。
+    ///
+    /// # Errors
+    /// 会话无效、无法唯一确定本人卡、请求失败或付款码响应异常。
+    pub async fn campus_card_pay_code(&self) -> RoutedResult<CampusCardPayCode> {
+        let scope = self.account_fence();
+        let prepared = self
+            .campus_card_read(wire::prepare_pay_code)
+            .await
+            .map_err(card_session_error)?;
+        // 只有登录和查卡允许恢复主会话。取码必须在 read_with_fallback! 之外单发。
+        let result = wire::pay_code(prepared.data).await;
+        AccountFence::check_delivery(scope.as_ref())
+            .map_err(|e| routed_error(e, prepared.resolution))?;
+        self.finish_routed(prepared.resolution, result)
+            .map_err(card_session_error)
+    }
+
+    /// 查询含今天在内最近 7、30 或 90 个北京时间自然日的流水，每页 5 笔。
+    ///
+    /// # Errors
+    /// 查询天数不支持、页码小于 1、账号不可用、请求失败或流水无法核对。
+    pub async fn campus_card_trades(&self, days: u32, page: u32) -> RoutedResult<CampusCardTrades> {
+        if !matches!(days, 7 | 30 | 90) || page == 0 {
+            return Err(RoutedError::unresolved(
+                UbaaError::invalid_input("请选择近 7、30 或 90 天，页码从 1 开始")
+                    .with_diagnostic("preflight", "invalid_trade_query"),
+            ));
+        }
+        self.campus_card_read(move |runtime| wire::trades(runtime, days, page))
+            .await
+            .map_err(card_session_error)
     }
 
     /// 提交一次已确认的校园卡充值。

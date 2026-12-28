@@ -174,6 +174,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 账号不可用或余额无法核对。
   Future<int> campusCardBalance();
 
+  /// 获取本人校园卡付款码。图片仅供前台即时显示。
+  ///
+  /// # Errors
+  /// 账号、卡片归属或付款码无法核对。
+  Future<CampusCardPayCode> campusCardPayCode();
+
   /// 提交一次用户确认的充值。金额单位为分。
   ///
   /// # Errors
@@ -181,6 +187,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<CampusCardPayment> campusCardRecharge({
     required int cents,
     required String wallet,
+  });
+
+  /// 分页读取本人的近期校园卡流水。
+  ///
+  /// # Errors
+  /// 账号不可用、查询范围无效或流水无法核对。
+  Future<CampusCardTrades> campusCardTrades({
+    required int days,
+    required int page,
   });
 
   /// 读取本人已绑定的钱包银行代码。

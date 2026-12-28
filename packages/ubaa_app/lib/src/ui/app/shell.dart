@@ -22,6 +22,8 @@ import '../features/bykc/supplement.dart'
     show BykcCourseImageLoader, BykcCourseImageSaver;
 import '../features/bykc/write_coordinator.dart';
 import '../features/campus_card/home.dart';
+import '../features/campus_card/pay_button.dart';
+import '../features/campus_card/view.dart';
 import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/page.dart' show CgyyOrderDetailPage, CgyyPage, CgyyTab;
 import '../features/classroom/page.dart' show ClassroomPage;
@@ -149,6 +151,8 @@ abstract interface class UbaaShellHost {
   CampusAccountService? get campusAccountService;
   CampusCardService? get campusCardService;
   Future<CampusCardSettings?> readCampusCardSettings();
+  CampusCardVerifier? get verifyCampusCard;
+  Future<bool> canOfferCampusCardBiometrics();
   Future<void> saveCampusCardSettings(CampusCardSettings settings);
   Future<bool> readCampusCardReview();
   Future<void> saveCampusCardReview(bool pending);
@@ -360,6 +364,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   int _contentEpoch = 0;
   int _navEpoch = 0;
   int _navigationGeneration = 0;
+  bool _preparingCampusCard = false;
   int _nextRouteId = 0;
   Object get _pageContentScope => (
     _host.cacheAccountId ?? _host.user?.accountScope ?? _host.user?.username,
@@ -487,6 +492,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   late final _campusCard = CampusCardHome(
     changed: () => _updateShell(() {}),
     readSettings: () => _host.readCampusCardSettings(),
+    canOfferBiometrics: () => _host.canOfferCampusCardBiometrics(),
     saveSettings: (value) => _host.saveCampusCardSettings(value),
     readReview: () => _host.readCampusCardReview(),
     saveReview: (pending) => _host.saveCampusCardReview(pending),
@@ -499,6 +505,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   void _bindCampusCard({bool reset = false, bool accountChanged = false}) =>
       _campusCard.bind(
+        verify: _host.verifyCampusCard,
         service: _hasWriteCommands && !_host.connecting
             ? _host.campusCardService
             : null,

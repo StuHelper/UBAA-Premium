@@ -31,6 +31,24 @@ void main() {
     );
   });
 
+  test('即使操作误归类到其他功能，也不发送航财通建单诊断', () async {
+    final client = MockTelemetryClient();
+    for (final field in [
+      '"upstream_code":406,"upstream_sub_code":4060003',
+      '"json_types":{"type":"number","sub_type":"string"}',
+    ]) {
+      await client.track(
+        'write_failed',
+        properties: {
+          'feature': 'repair',
+          'diagnostic':
+              '{"source":"crates/ubaa_core/src/features/campus_card/mod.rs:57",$field}',
+        },
+      );
+      expect(client.records.last.properties, isNot(contains('diagnostic')));
+    }
+  });
+
   group('TelemetryClient', () {
     test('功能打开只接受业务功能和固定维度', () async {
       final client = MockTelemetryClient();

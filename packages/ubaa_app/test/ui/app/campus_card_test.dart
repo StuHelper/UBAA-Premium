@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/ui.dart';
+import 'package:ubaa_test_support/recovery.dart' show pumpRecoveryUntil;
 
 import '../support/home_shell_harness.dart' show ShellFixture;
 
@@ -53,6 +55,8 @@ class _Portal implements CampusAccountService {
 }
 
 class _Payments implements CampusCardService {
+  int codeReads = 0;
+  CampusCardPayCode? code;
   int balanceReads = 0;
   int walletReads = 0;
   int currentBalance = 4200;
@@ -62,6 +66,21 @@ class _Payments implements CampusCardService {
   List<String> boundWallets = ['icbc', 'ccb'];
   Completer<void>? gate;
   final submitted = <(int, String)>[];
+
+  @override
+  Future<CampusCardPayCode> payCode() async {
+    codeReads++;
+    if (code case final value?) return value;
+    throw const UiError(
+      code: UbaaErrorCode.businessUnavailable,
+      title: '合成取码失败',
+      message: '暂时无法取码',
+    );
+  }
+
+  @override
+  Future<CampusCardTrades> trades({required int days, required int page}) =>
+      throw UnimplementedError();
 
   @override
   Future<int> balance() async {
@@ -109,6 +128,7 @@ Future<void> _open(
   String accountId = 'account-a',
   bool connecting = false,
   int preferencesRevision = 0,
+  CampusCardVerifier? verify,
   Future<bool> Function()? readReview,
   Future<void> Function(bool)? saveReview,
   ValueNotifier<CampusAccountOverview>? overview,
@@ -134,6 +154,7 @@ Future<void> _open(
           cacheAccountId: accountId,
           connecting: connecting,
           localPreferencesRevision: preferencesRevision,
+          onVerifyCampusCard: verify,
           onReadCampusCardReview: readReview,
           onSaveCampusCardReview: saveReview,
           campusOverview: overview,
@@ -152,6 +173,230 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('首页必须等生物验证通过才写入标记，同一笔不能重复发起', (tester) async {
+    final payments = _Payments();
+    final verified = Completer<bool>();
+    final writes = <bool>[];
+    var prompts = 0;
+    await _open(
+      tester,
+      _Portal(),
+      payments,
+      settings: _quick.copyWith(biometric: true),
+      verify: (purpose) {
+        expect(purpose, CampusCardVerification.recharge);
+        prompts++;
+        return verified.future;
+      },
+      saveReview: (value) async => writes.add(value),
+    );
+    final pay = tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '充值 ¥50'))
+        .onPressed!;
+    pay();
+    pay();
+    await tester.pump();
+    expect(find.text('正在验证身份…'), findsOneWidget);
+    expect(prompts, 1);
+    expect(writes, isEmpty);
+    expect(payments.submitted, isEmpty);
+    verified.complete(true);
+    await tester.pumpAndSettle();
+    expect(writes, [true, false]);
+    expect(payments.submitted, [(5000, 'icbc')]);
+  });
+
+  testWidgets('首页免验证不影响充值页，快捷金额编辑后验证，钱包和提醒金额直接保存', (tester) async {
+    final payments = _Payments()..currentBalance = 999;
+    final calls = <bool>[];
+    final verifyAmount = Completer<bool>();
+    CampusCardSettings? stored;
+    await _open(
+      tester,
+      _Portal(),
+      payments,
+      settings: _quick.copyWith(biometric: true),
+      verify: (purpose) async {
+        final forSettings = purpose == CampusCardVerification.settings;
+        calls.add(forSettings);
+        if (forSettings && stored != null) return verifyAmount.future;
+        return forSettings;
+      },
+      save: (value) async => stored = value,
+    );
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('支付设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('首页快捷充值跳过验证'));
+    await tester.pumpAndSettle();
+    expect(stored?.skipQuickBiometric, isTrue);
+    expect(calls, [true]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('campus-card-pay')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确认充值'));
+    await tester.pumpAndSettle();
+    expect(calls, [true, false]);
+    expect(payments.submitted, isEmpty);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭充值提示'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '充值 ¥50'));
+    await tester.pumpAndSettle();
+    expect(payments.submitted, [(5000, 'icbc')]);
+    expect(calls, [true, false]);
+    await tester.tap(find.text('已支付 ¥50.00。'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('支付设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('快捷充值金额'));
+    await tester.pumpAndSettle();
+    expect(calls, [true, false]);
+    await tester.enterText(find.byType(TextField).last, '1');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '100');
+    await tester.pumpAndSettle();
+    expect(calls, [true, false]);
+    expect(stored?.rechargeCents, 5000);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(calls, [true, false, true]);
+    expect(stored?.rechargeCents, 5000);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).readOnly,
+      isTrue,
+    );
+    verifyAmount.complete(true);
+    await tester.pumpAndSettle();
+    expect(stored?.skipQuickBiometric, isTrue);
+    expect(stored?.rechargeCents, 10000);
+    expect(calls, [true, false, true]);
+    await tester.enterText(find.byType(TextField), '20');
+    await tester.pumpAndSettle();
+    expect(stored?.thresholdCents, 2000);
+    expect(stored?.skipQuickBiometric, isTrue);
+    expect(calls, [true, false, true]);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('中国建设银行钱包').last);
+    await tester.pumpAndSettle();
+    expect(stored?.wallet, 'ccb');
+    expect(stored?.skipQuickBiometric, isTrue);
+    expect(calls, [true, false, true]);
+    await tester.tap(find.text('低余额提醒'));
+    await tester.pumpAndSettle();
+    expect(stored?.thresholdCents, 0);
+    expect(stored?.biometric, isTrue);
+    expect(stored?.skipQuickBiometric, isFalse);
+    await tester.tap(find.text('低余额提醒'));
+    await tester.pumpAndSettle();
+    expect(stored?.thresholdCents, 2000);
+    expect(stored?.skipQuickBiometric, isFalse);
+    expect(calls, [true, false, true]);
+  });
+
+  testWidgets('快捷金额未变或无效不验证，失焦后取消验证保留原值', (tester) async {
+    final prompts = <bool>[];
+    final saved = <CampusCardSettings>[];
+    await _open(
+      tester,
+      _Portal(),
+      _Payments(),
+      settings: _quick.copyWith(biometric: true, skipQuickBiometric: true),
+      verify: (purpose) async {
+        final forSettings = purpose == CampusCardVerification.settings;
+        prompts.add(forSettings);
+        return false;
+      },
+      save: (settings) async => saved.add(settings),
+    );
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('支付设置'));
+    await tester.pumpAndSettle();
+    for (final text in ['50', '0', '12.345', '70']) {
+      await tester.tap(find.text('快捷充值金额'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, text);
+      await tester.pumpAndSettle();
+      expect(prompts, isEmpty);
+      await tester.tap(find.text('支付设置'));
+      await tester.pumpAndSettle();
+      expect(find.text('50.00 元'), findsOneWidget);
+    }
+    expect(prompts, [true]);
+    await tester.tap(find.text('首页快捷充值跳过验证'));
+    await tester.pumpAndSettle();
+    expect(saved, isEmpty);
+    await tester.tap(find.text('低余额提醒'));
+    await tester.pumpAndSettle();
+    expect(saved.single.thresholdCents, 0);
+    expect(saved.single.skipQuickBiometric, isFalse);
+    expect(saved.single.biometric, isTrue);
+    expect(prompts, [true, true]);
+  });
+
+  testWidgets('连续编辑只保留最新有效金额，写入失败恢复已保存的值', (tester) async {
+    final writes = <int>[];
+    final pending = Completer<void>();
+    await _open(
+      tester,
+      _Portal(),
+      _Payments(),
+      save: (value) async {
+        writes.add(value.rechargeCents);
+        if (writes.length == 1) await pending.future;
+        if (value.rechargeCents == 3000) throw StateError('private-fixture');
+      },
+    );
+    await tester.tap(find.text('¥9.99'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('支付设置'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField).last;
+    for (final value in ['1', '12', '12.34', '12.345']) {
+      await tester.enterText(field, value);
+      await tester.pump();
+    }
+    expect(writes, [100]);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(writes, [100, 1234]);
+    expect(find.text('金额无效，未保存'), findsOneWidget);
+    await tester.enterText(field, '30');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller?.text, '12.34');
+    expect(find.text('更改未保存，请稍后再试。'), findsOneWidget);
+    expect(find.textContaining('private-fixture'), findsNothing);
+  });
+
+  testWidgets('生物验证期间切换账号，旧验证结果不允许充值', (tester) async {
+    final payments = _Payments();
+    final portal = _Portal();
+    final pending = Completer<bool>();
+    final writes = <bool>[];
+    Future<void> bind(String account) => _open(
+      tester,
+      portal,
+      payments,
+      accountId: account,
+      settings: _quick.copyWith(biometric: true),
+      verify: (_) => pending.future,
+      saveReview: (pending) async => writes.add(pending),
+    );
+    await bind('a');
+    await tester.tap(find.widgetWithText(FilledButton, '充值 ¥50'));
+    await tester.pump();
+    await bind('b');
+    pending.complete(true);
+    await tester.pumpAndSettle();
+    expect(payments.submitted, isEmpty);
+    expect(writes, isEmpty);
+  });
+
   testWidgets('首页待办用门户余额和设置直接提交一笔，完成后收起旧提示', (tester) async {
     final portal = _Portal();
     final payments = _Payments();
@@ -312,9 +557,11 @@ void main() {
       );
       await tester.tap(find.text('¥9.99'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('快捷充值设置'));
+      await tester.tap(find.byTooltip('支付设置'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('关闭提醒'));
+      await tester.tap(find.text('低余额提醒'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
       await tester.pumpAndSettle();
       expect(stored?.encode(), {..._quick.encode(), 'threshold': 0});
       await tester.tap(find.byTooltip('返回'));
@@ -323,6 +570,53 @@ void main() {
       expect(payments.submitted, isEmpty);
     });
   }
+
+  testWidgets('付款码读到较高余额后，隐藏余额不会重新启用过期的快捷充值', (tester) async {
+    final portal = _Portal();
+    final payments = _Payments()
+      ..code = CampusCardPayCode(
+        name: '测试同学',
+        studentId: 'fixture',
+        balanceCents: 4200,
+        imagePng: base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        ),
+        fetchedAt: clock.now().millisecondsSinceEpoch,
+      );
+    await _open(tester, portal, payments);
+    final quick = find.widgetWithText(FilledButton, '充值 ¥50');
+    final old = tester.widget<FilledButton>(quick).onPressed!;
+    await tester.tap(find.byTooltip('校园卡付款码'));
+    await tester.pump();
+    await tester.runAsync(
+      () => pumpRecoveryUntil(
+        tester,
+        () => find.text('¥42.00').evaluate().isNotEmpty,
+      ),
+    );
+    await tester.tap(find.byTooltip('隐藏余额'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(quick, findsNothing);
+    old();
+    await tester.pumpAndSettle();
+    expect(payments.submitted, isEmpty);
+    expect(portal.reads, 1);
+  });
+
+  testWidgets('服务重连留在充值页，不会自动切到付款码或再次取码', (tester) async {
+    final payments = _Payments();
+    await _open(tester, null, payments);
+    await tester.tap(find.byTooltip('校园卡付款码'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('充值'));
+    await tester.pumpAndSettle();
+    await _open(tester, null, payments, connecting: true);
+    await _open(tester, null, payments);
+    expect(find.byTooltip('支付设置'), findsOneWidget);
+    expect(payments.codeReads, 1);
+  });
 
   testWidgets('详情页读取较高余额后，首页快捷充值和旧按钮回调均失效', (tester) async {
     final portal = _Portal();
@@ -428,7 +722,7 @@ void main() {
     expect(pay, findsNothing);
     await tester.tap(find.byKey(const ValueKey('tab-校园')));
     await tester.pumpAndSettle();
-    expect(find.text('校园卡充值'), findsNothing);
+    expect(find.text('校园卡'), findsNothing);
     expect(portal.reads, 1);
     expect(payments.submitted, isEmpty);
   });
@@ -559,6 +853,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('¥42.00'), findsOneWidget);
     expect(payments.walletReads, 1);
+    expect(payments.codeReads, 0);
 
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
@@ -604,35 +899,36 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tab-校园')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('校园卡充值'));
+    await tester.tap(find.text('校园卡'));
+    await tester.pumpAndSettle();
+    expect(payments.codeReads, 1);
+    expect(payments.balanceReads, 0);
+    expect(payments.walletReads, 0);
+    await tester.tap(find.text('充值'));
     await tester.pumpAndSettle();
     expect(payments.walletReads, 1);
-    await tester.tap(find.byTooltip('快捷充值设置'));
+    await tester.tap(find.byTooltip('支付设置'));
     await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
-    await tester.tap(
-      find.descendant(
-        of: dialog,
-        matching: find.byType(DropdownButtonFormField<String>),
-      ),
-    );
+    expect(find.text('使用生物验证'), findsNothing);
+    final wallet = find.byType(DropdownButton<String>);
+    await tester.ensureVisible(wallet);
+    await tester.pumpAndSettle();
+    await tester.tap(wallet);
     await tester.pumpAndSettle();
     await tester.tap(find.text('中国建设银行钱包').last);
     await tester.pumpAndSettle();
-    final fields = find.descendant(
-      of: dialog,
-      matching: find.byType(TextField),
-    );
+    expect(stored?.wallet, 'ccb');
+    await tester.tap(find.text('低余额提醒'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), '15.01');
     await tester.enterText(fields.at(1), '0.10');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
-    expect(stored?.encode(), {
-      'wallet': 'ccb',
-      'threshold': 1501,
-      'recharge': 10,
-    });
+    expect(stored?.wallet, 'ccb');
+    expect(stored?.thresholdCents, 1501);
+    expect(stored?.rechargeCents, 10);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(payments.submitted, isEmpty);
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();

@@ -5,10 +5,10 @@ mod body;
 mod redact;
 mod targets;
 
-const HIDDEN: &str = "[已隐藏]";
+pub(super) const HIDDEN: &str = "[已隐藏]";
 
-pub(super) use body::sanitize_json;
-pub(super) use targets::{credential_header, url};
+pub(super) use body::{card_metadata, sanitize_json};
+pub(super) use targets::{card_endpoint, credential_header, url};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AddressProjection {

@@ -30,6 +30,13 @@ final class LiveCampusCardService implements CampusCardService {
   }
 
   @override
+  Future<CampusCardPayCode> payCode() => _call(_client.campusCardPayCode);
+
+  @override
+  Future<CampusCardTrades> trades({required int days, required int page}) =>
+      _call(() => _client.campusCardTrades(days: days, page: page));
+
+  @override
   Future<int> balance() => _call(_client.campusCardBalance);
 
   @override

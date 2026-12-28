@@ -2,9 +2,8 @@ import 'package:ubaa_app/domain.dart';
 
 import 'infrastructure/preferences.dart';
 
-/// 沿用 Premium 2.3 的按账号偏好键，只保存银行代码、阈值和快捷金额。
-final class CampusCardSettingsStore
-    implements AccountScopedStore, AccountPreferenceMigration {
+/// 支付设置仅按当前账号保存验证策略和展示偏好，不保存生物信息。
+final class CampusCardSettingsStore implements AccountScopedStore {
   CampusCardSettingsStore({
     required String scope,
     required PreferenceValues values,
@@ -27,10 +26,6 @@ final class CampusCardSettingsStore
 
   @override
   Future<void> clearAccount(String account) => _store.clear(account);
-
-  @override
-  Future<bool> migrateAccount(String previous, String current) =>
-      _store.migrateAccount(previous, current);
 }
 
 /// 独立于快捷设置，付款前仅写入 true。明确核对时允许移除损坏的标记。

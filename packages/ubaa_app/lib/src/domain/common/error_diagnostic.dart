@@ -37,6 +37,8 @@ final class ErrorDiagnostic {
                   (entry) =>
                       const {
                         'code',
+                        'type',
+                        'sub_type',
                         'status',
                         'success',
                         'msg',
@@ -62,6 +64,12 @@ final class ErrorDiagnostic {
                 ),
           'upstream_code' =>
             item is int && item >= -2147483648 && item <= 2147483647,
+          'upstream_sub_code' =>
+            value['upstream_code'] is int &&
+                value['upstream_code'] == 406 &&
+                item is int &&
+                item >= 4060000 &&
+                item <= 4069999,
           'status' => item is int && item >= 100 && item <= 599,
           'response_bytes' ||
           'json_line' ||
@@ -90,5 +98,13 @@ final class ErrorDiagnostic {
     } on FormatException {
       return null;
     }
+  }
+
+  /// 航财通建单的扩展字段仅保存在本地报告。
+  bool get isLocalOnly {
+    final types = _fields['json_types'];
+    return _fields.containsKey('upstream_sub_code') ||
+        (types is Map &&
+            (types.containsKey('type') || types.containsKey('sub_type')));
   }
 }

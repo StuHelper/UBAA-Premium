@@ -542,6 +542,140 @@ fn 超长正文按字符边界截断() {
 }
 
 #[tokio::test]
+async fn campus_card_capture_keeps_only_status_and_pagination_in_both_modes() {
+    let pay = "https://pass.cc-pay.cn/api/campus_card/pay_code";
+    let trades = "https://mall.cc-pay.cn/api/campus_card/trades";
+    let request = HttpRequest::post(
+        pay,
+        br#"{"idserial":"private-id","devcode":"private-device","appcode":"3","schoolcode":"10051","type":""}"#.to_vec(),
+    )
+    .with_header("Cookie", "private-session");
+    let response = json!({"type":200,"success":true,"data":{
+        "paycode":"private-paycode","code_img":"data:image/png;base64,private-image","balance":"98765"
+    }});
+    let mut code = HttpResponse::new(200, pay, response.to_string().into_bytes());
+    code.headers
+        .insert("Set-Cookie".into(), vec!["private-cookie".into()]);
+    code.headers.insert(
+        "Location".into(),
+        vec!["https://example.test/private-link".into()],
+    );
+    let exchanges = [
+        json_exchange(
+            "https://pass.cc-pay.cn/api/campus_cards",
+            &json!({"type":200,"success":true,"data":{"count":1,"data":[{
+                "schoolName":"private-school","stuNo":"private-student","stuName":"private-name",
+                "cardNo":"private-card","sfId":"private-identity"
+            }]}}),
+        ),
+        (request.clone(), code),
+        json_exchange(
+            &format!("{trades}?stuNo=private-id&minTsCreation=private-min&maxTsCreation=private-max&tradeType=all&pageSize=5&pageNum=2"),
+            &json!({"type":200,"success":true,"data":{"count":6,"pageSize":5,"pageNum":2,"data":[{
+                "date":"private-date","merName":"private-merchant","txName":"private-kind",
+                "amount":-12345,"balance":98765
+            }]}}),
+        ),
+        (
+            request,
+            HttpResponse::new(
+                200,
+                pay,
+                br#"{"type":401,"success":false,"msg":"private-rejection","data":{"private-key":98765}}"#.to_vec(),
+            ),
+        ),
+    ];
+    for mode in [
+        CaptureMode::Sanitized,
+        #[cfg(feature = "local-maintainer-diagnostics")]
+        CaptureMode::LocalMaintainer,
+    ] {
+        let (transport, owner) = recording_fixture(ConnectionMode::Direct, &exchanges);
+        let diagnostics = &transport.diagnostics;
+        diagnostics.disable();
+        diagnostics.enable_mode(mode);
+        for (request, response) in &exchanges {
+            let debug = format!("{request:?} {response:?}");
+            assert!(!debug.contains("private-") && !debug.contains("cc-pay.cn"));
+            let delivered = diagnostics
+                .capture_for(owner, transport.execute(request.clone()))
+                .await
+                .unwrap();
+            assert_eq!(&delivered, response);
+        }
+        let error = crate::error::UbaaError::network_error("模拟连接失败")
+            .with_diagnostic("send", "connect");
+        diagnostics
+            .capture_for(
+                owner,
+                transport.capture(
+                    crate::ports::HttpMethod::Get,
+                    format!("{trades}?stuNo=private-id"),
+                    AddressProjection::Route,
+                    async { Err(error) },
+                ),
+            )
+            .await
+            .unwrap_err();
+        let export = diagnostics.export_json();
+        assert!(!export.contains("private-"));
+        let report: Value = serde_json::from_str(&export).unwrap();
+        let records = &report["records"];
+        assert_eq!(body(&records[0])["data"], json!({"count":1}));
+        assert_eq!(records[1]["method"], "POST");
+        assert_eq!(
+            records[1]["response"]["body_bytes"],
+            exchanges[1].1.body.len()
+        );
+        assert_eq!(body(&records[1]), json!({"type":200,"success":true}));
+        assert_eq!(records[2]["url"], trades);
+        assert_eq!(records[2]["response"]["url"], trades);
+        assert_eq!(
+            body(&records[2])["data"],
+            json!({"count":6,"pageSize":5,"pageNum":2})
+        );
+        assert_eq!(records[3]["response"]["status"], 200);
+        assert_eq!(body(&records[3]), json!({"type":401,"success":false}));
+        assert_eq!(records[4]["url"], trades);
+        assert_eq!(
+            records[4]["transport_error"]["diagnostic"]["reason"],
+            "connect"
+        );
+    }
+}
+
+#[tokio::test]
+async fn campus_card_redacts_redirect_parameters_and_unexpected_response_targets() {
+    let login = "https://pass.cc-pay.cn/login";
+    let mut redirect = HttpResponse::new(302, login, vec![]);
+    redirect.headers.insert("Location".into(), vec![
+        "/api/campus_card/pay_code?PayCode=private-pay&code_img=private-png&devcode=private-device&idserial=private-id&sfId=private-identity".into(),
+        "/api/wx_user/info?loginCode=private-login".into(),
+    ]);
+    let export = record_exchanges(
+        ConnectionMode::Direct,
+        vec![
+            (HttpRequest::get(login), redirect),
+            (
+                HttpRequest::get("https://mall.cc-pay.cn/api/campus_card/trades?stuNo=private-id"),
+                HttpResponse::new(
+                    502,
+                    "https://example.test/private-path",
+                    br#"{"amount":-12345,"merName":"private-merchant""#.to_vec(),
+                ),
+            ),
+        ],
+    )
+    .await;
+    assert!(!export.contains("private-") && !export.contains("-12345"));
+    let report: Value = serde_json::from_str(&export).unwrap();
+    let response = &report["records"][1]["response"];
+    assert_eq!(response["status"], 502);
+    assert_eq!(response["body"], "[已隐藏]");
+    assert_eq!(response["url"], "[已隐藏]");
+}
+
+#[tokio::test]
 async fn campus_card_hides_private_account_wallet_and_order_details() {
     let exchanges = vec![
         json_exchange(

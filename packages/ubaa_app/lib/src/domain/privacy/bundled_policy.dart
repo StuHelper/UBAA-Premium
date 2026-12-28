@@ -54,26 +54,51 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
       level: 3,
-      text: '校园卡充值',
+      text: '校园卡',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '首页低余额提醒使用学校门户提供的校园卡余额，不会自动充值。使用充值功能时，设备通过学校统一认证直连航财通，不经过 WebVPN 或 UBAA 服务器。设备向航财通提供学工号以查询本人余额，并按需读取已绑定的数字人民币钱包列表。',
+          '首页低余额提醒使用学校门户提供的校园卡余额，不会自动充值。使用校园卡功能时，设备通过学校统一认证直连航财通，不经过 WebVPN 或 UBAA 服务器。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '您在充值页确认充值或点击首页快捷充值按钮时，应用会请求航财通从所选钱包扣款。 设备向航财通提交本人的姓名、学工号、充值项目和金额以创建订单，随后发送所选钱包的银行代码、支付方式和交易号以发起支付，并用订单号核对结果。',
-      bold: <(int, int)>[(0, 38)],
+          '打开付款码页时，设备向航财通查询本人卡片，核对学工号后请求付款码，显示姓名、学工号、余额、取码时间和二维码。付款码页可见时会定时刷新，也可以手动刷新。付款码可用于消费，请勿将截图或码值交给他人。 切换页面或应用进入后台后，付款码停止显示和刷新。',
+      bold: <(int, int)>[(75, 97)],
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          '充值功能未新增支付统计，产品改进统计不上传钱包代码、充值金额、订单号或交易号。校园助手没有新增权限，不能查询已绑定的钱包或代您充值。',
+          '查询流水时，设备向航财通提供学工号、日期范围和分页参数，显示交易时间、类型、商户、金额和余额。充值时，设备按需查询本人余额和已绑定的数字人民币钱包列表。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          'Android 版可在「校园卡 → 充值 → 支付设置」中开启生物验证。验证由系统完成，应用只接收结果，不读取、保存或上传指纹和人脸数据。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '开启生物验证后，默认在每次进入付款码页时验证身份。验证通过后才请求并显示付款码。同一次展示期间刷新无需重复验证，离开页面或切到后台后再次进入时需要重新验证。可在支付设置中单独关闭「出示付款码前验证」。首页快捷充值跳过验证的选择不影响付款码。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '您在充值页确认充值或点击首页快捷充值按钮，并通过已启用的验证后，应用会请求航财通从所选钱包扣款。 设备向航财通提交本人的姓名、学工号、充值项目和金额以创建订单，随后发送所选钱包的银行代码、支付方式和交易号以发起支付，并用订单号核对结果。',
+      bold: <(int, int)>[(0, 48)],
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '产品改进统计不上传付款码、交易流水、钱包代码、充值金额、订单号或交易号。校园助手不能获取付款码、查询交易流水或已绑定的钱包，也不能代您充值。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.heading,
@@ -99,7 +124,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.bullet,
       level: 0,
       text:
-          '校园卡充值功能只在本机按账号保存所选钱包的银行代码、低余额提醒阈值、快捷充值金额和待核对标记。标记用于提醒您先核对航财通交费记录，避免重复付款。应用不保存航财通的订单号、交易号或支付凭据。',
+          '校园卡功能在本机按账号保存付款码页的余额显示偏好、所选钱包的银行代码、低余额提醒阈值、快捷充值金额、生物验证偏好和待核对标记。标记用于提醒您先核对航财通交费记录，避免重复付款。应用不把付款码、交易流水、航财通订单号、交易号或支付凭据写入本地缓存。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -510,7 +535,8 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '说明 UBAA Premium 办理校园卡充值时向航财通发送的身份和支付信息，以及本机按账号保存的设置和待核对标记。',
-    '校园卡充值未新增支付统计或校园助手权限。',
+    '说明校园卡付款码、交易流水和充值使用的信息、航财通直连方式及本机保存的设置。',
+    '说明 Android 校园卡生物验证的范围。指纹和人脸由系统验证，应用只接收验证结果。',
+    '校园卡功能未新增支付统计或校园助手权限。',
   ],
 );

@@ -1113,7 +1113,95 @@ class CampusAmount {
 
 enum CampusArea { beijing, hangzhou }
 
+class CampusCardPayCode {
+  final String name;
+  final String studentId;
+  final int balanceCents;
+  final Uint8List imagePng;
+  final PlatformInt64 fetchedAt;
+
+  const CampusCardPayCode({
+    required this.name,
+    required this.studentId,
+    required this.balanceCents,
+    required this.imagePng,
+    required this.fetchedAt,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      studentId.hashCode ^
+      balanceCents.hashCode ^
+      imagePng.hashCode ^
+      fetchedAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CampusCardPayCode &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          studentId == other.studentId &&
+          balanceCents == other.balanceCents &&
+          imagePng == other.imagePng &&
+          fetchedAt == other.fetchedAt;
+}
+
 enum CampusCardPayment { paid, syncing }
+
+class CampusCardTrade {
+  final String date;
+  final String merchant;
+  final String kind;
+  final PlatformInt64 amountCents;
+  final PlatformInt64 balanceCents;
+
+  const CampusCardTrade({
+    required this.date,
+    required this.merchant,
+    required this.kind,
+    required this.amountCents,
+    required this.balanceCents,
+  });
+
+  @override
+  int get hashCode =>
+      date.hashCode ^
+      merchant.hashCode ^
+      kind.hashCode ^
+      amountCents.hashCode ^
+      balanceCents.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CampusCardTrade &&
+          runtimeType == other.runtimeType &&
+          date == other.date &&
+          merchant == other.merchant &&
+          kind == other.kind &&
+          amountCents == other.amountCents &&
+          balanceCents == other.balanceCents;
+}
+
+class CampusCardTrades {
+  final List<CampusCardTrade> items;
+  final bool hasMore;
+
+  const CampusCardTrades({required this.items, required this.hasMore});
+
+  @override
+  int get hashCode => items.hashCode ^ hasMore.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CampusCardTrades &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          hasMore == other.hasMore;
+}
 
 enum CampusPreference { auto, beijing, hangzhou }
 

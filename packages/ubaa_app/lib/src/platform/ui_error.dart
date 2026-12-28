@@ -486,6 +486,11 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     message: '暂不支持当前身份',
     actionLabel: null,
   ),
+  (UbaaErrorCode.businessUnavailable, 'campus_card_session_expired') => (
+    title: '航财通会话已失效',
+    message: '请重试以重新连接航财通。',
+    actionLabel: '重试',
+  ),
   (UbaaErrorCode.businessUnavailable, 'bind_id_missing') => (
     title: '课堂未开通',
     message: '该课程未开通课堂直录播',

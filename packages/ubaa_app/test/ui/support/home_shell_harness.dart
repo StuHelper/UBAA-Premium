@@ -55,6 +55,7 @@ class ShellFixture {
     this.campusAccountService,
     this.campusCardService,
     this.onReadCampusCardSettings,
+    this.onVerifyCampusCard,
     this.onSaveCampusCardSettings,
     this.onReadCampusCardReview,
     this.onSaveCampusCardReview,
@@ -161,6 +162,7 @@ class ShellFixture {
   final CampusAccountService? campusAccountService;
   final CampusCardService? campusCardService;
   final Future<CampusCardSettings?> Function()? onReadCampusCardSettings;
+  final CampusCardVerifier? onVerifyCampusCard;
   final Future<void> Function(CampusCardSettings)? onSaveCampusCardSettings;
   final Future<bool> Function()? onReadCampusCardReview;
   final Future<void> Function(bool)? onSaveCampusCardReview;
@@ -373,6 +375,10 @@ final class _FixtureShellHost implements UbaaShellHost {
   CampusAccountService? get campusAccountService => _f.campusAccountService;
   @override
   CampusCardService? get campusCardService => _f.campusCardService;
+  @override
+  CampusCardVerifier? get verifyCampusCard => _f.onVerifyCampusCard;
+  @override
+  Future<bool> canOfferCampusCardBiometrics() async => false;
   @override
   Future<CampusCardSettings?> readCampusCardSettings() async =>
       _f.onReadCampusCardSettings?.call();

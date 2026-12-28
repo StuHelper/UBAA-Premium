@@ -1664,7 +1664,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CampusArea dco_decode_campus_area(dynamic raw);
 
   @protected
+  CampusCardPayCode dco_decode_campus_card_pay_code(dynamic raw);
+
+  @protected
   CampusCardPayment dco_decode_campus_card_payment(dynamic raw);
+
+  @protected
+  CampusCardTrade dco_decode_campus_card_trade(dynamic raw);
+
+  @protected
+  CampusCardTrades dco_decode_campus_card_trades(dynamic raw);
 
   @protected
   CampusPreference dco_decode_campus_preference(dynamic raw);
@@ -2178,6 +2187,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CachedGradeScoreEntry> dco_decode_list_cached_grade_score_entry(
     dynamic raw,
   );
+
+  @protected
+  List<CampusCardTrade> dco_decode_list_campus_card_trade(dynamic raw);
 
   @protected
   List<CgyyOrder> dco_decode_list_cgyy_order(dynamic raw);
@@ -5548,9 +5560,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CampusArea sse_decode_campus_area(SseDeserializer deserializer);
 
   @protected
+  CampusCardPayCode sse_decode_campus_card_pay_code(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CampusCardPayment sse_decode_campus_card_payment(
     SseDeserializer deserializer,
   );
+
+  @protected
+  CampusCardTrade sse_decode_campus_card_trade(SseDeserializer deserializer);
+
+  @protected
+  CampusCardTrades sse_decode_campus_card_trades(SseDeserializer deserializer);
 
   @protected
   CampusPreference sse_decode_campus_preference(SseDeserializer deserializer);
@@ -6180,6 +6203,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CachedGradeScoreEntry> sse_decode_list_cached_grade_score_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<CampusCardTrade> sse_decode_list_campus_card_trade(
     SseDeserializer deserializer,
   );
 
@@ -10396,8 +10424,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_campus_area(CampusArea self, SseSerializer serializer);
 
   @protected
+  void sse_encode_campus_card_pay_code(
+    CampusCardPayCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_campus_card_payment(
     CampusCardPayment self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_campus_card_trade(
+    CampusCardTrade self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_campus_card_trades(
+    CampusCardTrades self,
     SseSerializer serializer,
   );
 
@@ -11190,6 +11236,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_cached_grade_score_entry(
     List<CachedGradeScoreEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_campus_card_trade(
+    List<CampusCardTrade> self,
     SseSerializer serializer,
   );
 

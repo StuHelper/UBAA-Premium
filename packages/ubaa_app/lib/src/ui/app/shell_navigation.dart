@@ -220,18 +220,22 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     return date;
   }
 
-  void _openUtility(ShellUtility page) {
+  void _openUtility(
+    ShellUtility page, {
+    CampusCardTab cardTab = CampusCardTab.payment,
+  }) {
     if (_writeBusy) return;
+    if (page == ShellUtility.campusCard && _preparingCampusCard) return;
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final wideTab = _wideTabForUtility(page);
     if (wide && wideTab != null) {
       _selectTab(wideTab.index);
       return;
     }
-    _navigationGeneration++;
+    final navigation = ++_navigationGeneration;
     _widgetAgendaDate = null;
     final tab = _activeTab;
-    _runOnTabNavigator(tab, (navigator) {
+    _runOnTabNavigator(tab, (navigator) async {
       if (wideTab != null && MediaQuery.sizeOf(context).width >= 600) {
         _selectTab(wideTab.index);
         return;
@@ -240,6 +244,25 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         :final utility,
       ) when utility == page) {
         return;
+      }
+      if (page == ShellUtility.campusCard) {
+        final revision = _campusCard.generation.value;
+        bool current() =>
+            mounted &&
+            navigation == _navigationGeneration &&
+            revision == _campusCard.generation.value &&
+            !_writeBusy &&
+            (ModalRoute.of(context)?.isCurrent ?? true);
+        _preparingCampusCard = true;
+        try {
+          if (!await _campusCard.prepareEntry(context, current) ||
+              !navigator.mounted ||
+              !current()) {
+            return;
+          }
+        } finally {
+          _preparingCampusCard = false;
+        }
       }
       final wire = page.wireName;
       if (wire != null) _host.onFeatureOpened?.call(wire);
@@ -258,6 +281,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           route: route,
           syncScopeKey: routeScopeKey,
           bhpanBack: bhpanBack,
+          cardTab: cardTab,
         ),
       );
       _utilitySyncKeys[route] = routeScopeKey;
@@ -335,6 +359,13 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         (tab == UiDestination.home ||
             tab == UiDestination.study ||
             tab == UiDestination.campus);
+    final assistant = showHeaderAssistant
+        ? AssistantEntry.headerButton(
+            context,
+            key: ValueKey('assistant-entry-${tab.name}'),
+          )
+        : null;
+    final showPayCode = tab == UiDestination.home && _hasCampusCard;
     final rootPane = uiShellPane(
       maxWidth: UbaaTheme.pageMaxWidth,
       wide: wide,
@@ -347,12 +378,20 @@ extension UbaaShellNavigation on _UbaaMainShellState {
               feature: null,
               rootTitle: rootTitle,
               refreshAction: refreshAction,
-              trailingAction: showHeaderAssistant
-                  ? AssistantEntry.headerButton(
-                      context,
-                      key: ValueKey('assistant-entry-${tab.name}'),
+              trailingAction: showPayCode
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: [
+                        CampusCardPayButton(
+                          key: const ValueKey('home-campus-card-code'),
+                          onPressed: () =>
+                              _openUtility(ShellUtility.campusCard),
+                        ),
+                        ?assistant,
+                      ],
                     )
-                  : null,
+                  : assistant,
             ),
       body: _buildTabPage(context, tab),
     );
@@ -406,6 +445,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     required Route<dynamic> route,
     required Object syncScopeKey,
     required BhpanBackHandle? bhpanBack,
+    required CampusCardTab cardTab,
   }) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final touchRefresh = uiIsTouchPlatform(context);
@@ -441,7 +481,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                 rootTitle: page.title,
                 refreshAction: null,
               ),
-          body: _buildUtilityBody(page, bhpanBack: bhpanBack ?? _bhpanBack),
+          body: _buildUtilityBody(
+            page,
+            bhpanBack: bhpanBack ?? _bhpanBack,
+            cardTab: cardTab,
+          ),
         ),
       ),
     );
@@ -482,6 +526,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   Widget _buildUtilityBody(
     ShellUtility page, {
     required BhpanBackHandle bhpanBack,
+    required CampusCardTab cardTab,
   }) => page.isProfileSubpage
       ? _buildProfile(
           dataOnly: page == ShellUtility.dataPrivacy,
@@ -500,7 +545,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             recordDeliveryFailure: _host.recordBhpanDeliveryFailure,
             runWrite: _hasWriteCommands ? _runBhpanWrite : null,
           ),
-          campusCard: _campusCard,
+          campusCard: CampusCardView(
+            key: ValueKey(_pageContentScope),
+            card: _campusCard,
+            initialTab: cardTab,
+            active: _shellRouteCurrent,
+          ),
           cloudPrintAccess: _host.cloudPrintService,
           ihomeService: _host.ihomeService,
           mailAccess: _host.mailAccess,
@@ -664,7 +714,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       recentFeatures: _recentFeatures,
       ygdkReminderEnabled: _effectiveReminder?.enabled ?? true,
       campusCardReminder: _campusCard.reminder(
-        () => _openUtility(ShellUtility.campusCard),
+        () => _openUtility(
+          ShellUtility.campusCard,
+          cardTab: CampusCardTab.recharge,
+        ),
       ),
       state: state,
       visible: _atActiveRoot && _selectedIndex == 0 && !_writeBusy,

@@ -171,6 +171,18 @@ pub(super) fn payment_key(key: &str) -> bool {
             | "money"
             | "balance"
             | "unclaimedamount"
+            | "logincode"
+            | "idserial"
+            | "devcode"
+            | "sfid"
+            | "paycode"
+            | "codeimg"
+            | "mername"
+            | "txname"
+            | "amount"
+            | "date"
+            | "mintscreation"
+            | "maxtscreation"
     )
 }
 

@@ -6,6 +6,29 @@ use std::sync::LazyLock;
 const LIMIT: usize = 64 * 1024;
 const TRUNCATED: &str = "...[已截断]";
 
+// 付款码、卡资料和流水不得进入诊断缓冲。只摘取协议中明确的状态和分页计数，
+// 避免错误消息、动态键名或数值字段带出支付材料。
+pub(in super::super) fn card_metadata(bytes: &[u8]) -> Vec<u8> {
+    let Ok(Value::Object(mut fields)) = serde_json::from_slice(bytes) else {
+        return HIDDEN.as_bytes().to_vec();
+    };
+    fields.retain(|key, value| match key.as_str() {
+        "type" => value.as_u64().is_some_and(|n| u16::try_from(n).is_ok()),
+        "success" => value.is_boolean(),
+        "data" => {
+            let Some(page) = value.as_object_mut() else {
+                return false;
+            };
+            page.retain(|k, v| {
+                matches!(k.as_str(), "count" | "pageNum" | "pageSize") && v.is_u64()
+            });
+            !page.is_empty()
+        }
+        _ => false,
+    });
+    Value::Object(fields).to_string().into_bytes()
+}
+
 pub(super) fn project(
     response: &HttpResponse,
     target: Option<&url::Url>,

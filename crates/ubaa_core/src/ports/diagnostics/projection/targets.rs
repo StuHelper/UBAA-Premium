@@ -49,6 +49,22 @@ pub(super) fn is_campus_card(target: &Url) -> bool {
         .is_some_and(crate::routing::domains::is_campus_card_host)
 }
 
+pub(in super::super) fn card_endpoint(raw: &str) -> Option<String> {
+    if !raw.contains("/api/campus_card") {
+        return None;
+    }
+    let target = upstream(raw)?;
+    (is_campus_card(&target)
+        && matches!(
+            target.path(),
+            "/api/campus_cards"
+                | "/api/campus_card/pay_code"
+                | "/api/campus_card/trades"
+                | "/api/campus_card/balance"
+        ))
+    .then(|| target[..url::Position::AfterPath].to_owned())
+}
+
 fn direct_url(target: &Url, pii: &[String]) -> String {
     let Some(host) = target.host_str() else {
         return HIDDEN.into();

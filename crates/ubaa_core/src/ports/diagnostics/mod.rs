@@ -1,5 +1,5 @@
 //! 用户主动导出的学校请求诊断，仅保存在当前客户端的内存中。
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -172,19 +172,29 @@ enum DeferredOutcome {
 
 impl DeferredRecord {
     fn from_response(
-        meta: DeferredRequestMeta,
+        mut meta: DeferredRequestMeta,
         mode: CaptureMode,
         raw: &HttpResponse,
         capture: &'static str,
     ) -> Self {
-        let mut headers = std::collections::BTreeMap::new();
-        for (name, values) in &raw.headers {
-            let strip =
-                matches!(mode, CaptureMode::Sanitized) && projection::credential_header(name);
-            if !strip {
-                headers.insert(name.clone(), values.clone());
+        // 即使最终地址异常或启用了维护者原文采集，也不暂存付款凭据和个人明细。
+        let endpoint = projection::card_endpoint(&meta.url);
+        let final_endpoint = projection::card_endpoint(&raw.final_url);
+        let metadata_only = endpoint.is_some() || final_endpoint.is_some();
+        let mut headers = BTreeMap::new();
+        let final_url = if metadata_only {
+            meta.url = endpoint.unwrap_or_else(|| projection::HIDDEN.into());
+            final_endpoint.unwrap_or_else(|| projection::HIDDEN.into())
+        } else {
+            for (name, values) in &raw.headers {
+                let strip =
+                    matches!(mode, CaptureMode::Sanitized) && projection::credential_header(name);
+                if !strip {
+                    headers.insert(name.clone(), values.clone());
+                }
             }
-        }
+            raw.final_url.clone()
+        };
         let header_bytes: usize = headers
             .iter()
             .map(|(k, v)| k.len() + v.iter().map(String::len).sum::<usize>())
@@ -192,12 +202,14 @@ impl DeferredRecord {
         let total = meta
             .url
             .len()
-            .saturating_add(raw.final_url.len())
+            .saturating_add(final_url.len())
             .saturating_add(header_bytes)
             .saturating_add(raw.body.len())
             .saturating_add(128);
         let (body, capture) = if total > MAX_BYTES {
             (Vec::new(), "omitted_too_large")
+        } else if metadata_only {
+            (projection::card_metadata(&raw.body), "metadata_only")
         } else {
             (raw.body.clone(), capture)
         };
@@ -206,7 +218,7 @@ impl DeferredRecord {
             outcome: DeferredOutcome::Response {
                 response: HttpResponse {
                     status: raw.status,
-                    final_url: raw.final_url.clone(),
+                    final_url,
                     headers,
                     body,
                 },
@@ -878,6 +890,10 @@ impl<T: HttpTransport> RecordingTransport<T> {
                     self.diagnostics.push_deferred(&id, deferred);
                 }
                 Err(error) => {
+                    let mut meta = meta;
+                    if let Some(endpoint) = projection::card_endpoint(&meta.url) {
+                        meta.url = endpoint;
+                    }
                     let deferred = DeferredRecord {
                         meta,
                         outcome: DeferredOutcome::TransportError {

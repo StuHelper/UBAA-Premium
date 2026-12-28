@@ -11,11 +11,14 @@ use crate::facade::testing::{
 };
 use crate::facade::{CoreEvent, NetworkState};
 
+mod card;
+
 const SSO: &str = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fpass.cc-pay.cn%2Flogin";
 const CALLBACK: &str = "https://pass.cc-pay.cn/login?ticket=ST-fixture";
 const BALANCE: &str =
     "https://pass.cc-pay.cn/api/campus_card/balance?t=1700000000000&stuNo=fixture-account";
 const WALLETS: &str = "https://pass.cc-pay.cn/api/bound_ec_tokens?t=1700000000000";
+const PAY_CODE: &str = "https://pass.cc-pay.cn/api/campus_card/pay_code";
 const ITEMS: &str = "https://mall.cc-pay.cn/api/payment_items?t=1700000000000&pageSize=-1";
 const FEE: &str =
     "https://mall.cc-pay.cn/api/bill/note/feeInfo?t=1700000000000&fromType=campus_card_fee";
@@ -41,8 +44,12 @@ fn setup(transport: impl HttpTransport + 'static) -> (TestTempDir, UbaaClient) {
     rt.set_scoped_cookie("sso=school; Path=/; Secure", SSO)
         .unwrap();
     rt.refresh_authentication(&mut || {}).unwrap();
-    rt.remember_account_name(Some("fixture-account"));
-    client.remember_account_username("fixture-account");
+    rt.confirm_route_identity(&crate::domain::UserProfile {
+        school_id: Some("fixture-account".into()),
+        username: Some("fixture-login".into()),
+        ..Default::default()
+    });
+    client.remember_account_username("fixture-login");
     (root, client)
 }
 
@@ -67,7 +74,7 @@ fn login() -> [ExpectedRequest; 2] {
 }
 
 fn response(url: &str, data: &Value) -> ExpectedRequest {
-    let method = if url == CREATE {
+    let method = if matches!(url, CREATE | PAY_CODE) {
         HttpMethod::Post
     } else {
         HttpMethod::Get
@@ -147,6 +154,8 @@ async fn campus_card_remains_direct_when_portal_prefers_webvpn() {
     crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let blocked = client.campus_card_wallets().await.unwrap_err();
     assert_eq!(blocked.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    assert!(client.campus_card_pay_code().await.is_err());
+    assert!(client.campus_card_trades(7, 1).await.is_err());
     assert!(client.campus_card_recharge(10, "icbc").await.is_err());
     crate::facade::testing::set_route_pin(&client, None);
     client.direct_state.clear_memory();
@@ -340,6 +349,7 @@ async fn repeated_conflict_other_conflict_and_wrong_amount_never_reach_payment()
 enum Interruption {
     LostResponse,
     AuthenticationBeforeDelivery,
+    AuthenticationAfterDelivery,
     RevokeAfterDelivery(AccountFence),
 }
 
@@ -352,7 +362,12 @@ struct Interrupted {
 #[async_trait::async_trait]
 impl HttpTransport for Interrupted {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.mock.execute(request).await
+        let revoke = request.url == self.at;
+        let reply = self.mock.execute(request).await?;
+        if revoke && let Interruption::RevokeAfterDelivery(scope) = &self.interruption {
+            scope.revoke();
+        }
+        Ok(reply)
     }
 
     async fn execute_write_checked(
@@ -370,6 +385,9 @@ impl HttpTransport for Interrupted {
             return Err(UbaaError::authentication_required("合成写前认证失败"));
         }
         let reply = self.mock.execute_write_checked(request, permit).await?;
+        if matches!(self.interruption, Interruption::AuthenticationAfterDelivery) {
+            return Err(UbaaError::authentication_required("合成写后认证失败"));
+        }
         if let Interruption::RevokeAfterDelivery(scope) = &self.interruption {
             scope.revoke();
             return Ok(reply);
@@ -551,6 +569,44 @@ async fn unknown_payment_retains_safe_response_diagnostics() {
     assert!(diagnostic.json_line.is_some());
     assert!(!diagnostic.to_json().unwrap().contains("private-"));
     assert_eq!(mock.write_requests().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn unknown_order_preserves_code_types_without_replaying_or_exporting_payment_details() {
+    for (status, main, sub, kind, sub_kind) in [
+        (200, json!(406), json!("4060003"), "number", "string"),
+        (406, json!("406"), json!(4_060_003), "string", "number"),
+    ] {
+        let body = json!({
+            "type":main, "sub_type":sub, "message":"private-message",
+            "data":{"cashierUrl":"private-checkout"}
+        });
+        let mut steps = preflight();
+        steps.push(ExpectedRequest::new(
+            HttpMethod::Post,
+            CREATE,
+            HttpResponse::new(status, CREATE, body.to_string().into_bytes()),
+        ));
+        let mock = MockTransport::new(steps);
+        let (_root, client) = setup(mock.clone());
+        let error = client
+            .campus_card_recharge(10, "icbc")
+            .await
+            .unwrap_err()
+            .error;
+        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+        assert!(!error.retryable);
+        assert_eq!(mock.write_requests().unwrap().len(), 1);
+        let text = error.diagnostic().to_json().unwrap();
+        assert!(!text.contains("private-"));
+        let report = crate::error::ErrorDiagnostic::from_json(&text).unwrap();
+        assert_eq!(report.status, Some(status));
+        assert_eq!(report.upstream_code, Some(406));
+        assert_eq!(report.json_types["type"], kind);
+        assert_eq!(report.json_types["sub_type"], sub_kind);
+        assert_eq!(report.upstream_sub_code, Some(4_060_003));
+        assert!(!report.is_valid_for_telemetry());
+    }
 }
 
 #[tokio::test]

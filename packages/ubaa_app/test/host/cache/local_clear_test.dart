@@ -534,7 +534,7 @@ void main() {
       thresholdCents: 800,
       rechargeCents: 1000,
     );
-    await card.write(alias, cardSettings);
+    await card.write(session.current.accountKey, cardSettings);
     final stores = HostLocalDataStores(
       campusPreferenceStore: campus,
       campusCardStore: card,
@@ -585,7 +585,6 @@ void main() {
       (await local.readCampusCardSettings())?.encode(),
       cardSettings.encode(),
     );
-    expect(await card.read(alias), isNull);
 
     // 用户显式选择 auto 后，后续别名应被清除而不是覆盖为旧校区。
     await local.campusPreferenceChanged(CampusPreference.auto);

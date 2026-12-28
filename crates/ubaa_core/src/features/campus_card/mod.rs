@@ -7,6 +7,9 @@ use crate::error::{AuthReason, ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, same_url};
 use crate::runtime::ClientRuntime;
 
+mod card;
+pub(crate) use card::{pay_code, prepare_pay_code, trades};
+
 const MALL: &str = "https://mall.cc-pay.cn";
 const CASHIER: &str = "https://cashier.cc-pay.cn";
 const PASS_ORIGIN: &str = "https://pass.cc-pay.cn";
@@ -21,7 +24,7 @@ pub(crate) fn auth_required() -> UbaaError {
 
 #[track_caller]
 pub(crate) fn account_mismatch() -> UbaaError {
-    UbaaError::authentication_required("航财通身份与当前账号不一致，未发起充值")
+    UbaaError::authentication_required("航财通身份与当前账号不一致")
         .with_auth_reason(AuthReason::IdentityMismatch)
 }
 
@@ -204,10 +207,9 @@ fn parse_response<T>(
     let v: Value = serde_json::from_slice(body).map_err(|error| {
         UbaaError::json_error(&error, "航财通响应不是有效的 JSON", body).with_http_status(status)
     })?;
-    if status == 406 && v["type"].as_u64() != Some(406) {
-        return Err(invalid("conflict_response_invalid").with_response(body, Some(status)));
-    }
-    let result = if v["type"].as_u64() == Some(401) {
+    let result = if status == 406 && v["type"].as_u64() != Some(406) {
+        Err(invalid("conflict_response_invalid"))
+    } else if v["type"].as_u64() == Some(401) {
         Err(auth_required().with_business_authentication())
     } else {
         parse(&v)
@@ -231,14 +233,21 @@ async fn read<T>(
     parse: impl FnOnce(&Value) -> Result<T>,
 ) -> Result<T> {
     let url = api_url(runtime, origin, path, params)?;
+    let request = api_headers(HttpRequest::get(url.as_str()), origin == CASHIER);
+    read_data(runtime, request, parse).await
+}
+
+async fn read_data<T>(
+    runtime: &mut ClientRuntime,
+    request: HttpRequest,
+    parse: impl FnOnce(&Value) -> Result<T>,
+) -> Result<T> {
+    let url = request.url.clone();
     let response = runtime
-        .request_with_pre_send_check(
-            api_headers(HttpRequest::get(url.as_str()), origin == CASHIER),
-            ClientRuntime::ensure_session_revision,
-        )
+        .request_with_pre_send_check(request, ClientRuntime::ensure_session_revision)
         .await?;
     runtime.ensure_session_revision()?;
-    parse_response(&response, url.as_str(), |v| parse(data(v)?))
+    parse_response(&response, &url, |v| parse(data(v)?))
 }
 
 pub(crate) fn valid_identifier(s: &str) -> bool {
@@ -276,10 +285,10 @@ fn item(result: &Value) -> Result<String> {
     Ok(identifier(&item["id"])?.to_owned())
 }
 
-pub(crate) async fn balance(runtime: &mut ClientRuntime) -> Result<u32> {
+pub(crate) async fn balance(mut runtime: ClientRuntime) -> Result<u32> {
     let student = runtime.account_name().ok_or_else(auth_required)?;
     read(
-        runtime,
+        &mut runtime,
         PASS_ORIGIN,
         "/api/campus_card/balance",
         &[("stuNo", &student)],
@@ -297,9 +306,9 @@ pub(crate) async fn balance(runtime: &mut ClientRuntime) -> Result<u32> {
     .await
 }
 
-pub(crate) async fn bound_wallets(runtime: &mut ClientRuntime) -> Result<Vec<String>> {
+pub(crate) async fn bound_wallets(mut runtime: ClientRuntime) -> Result<Vec<String>> {
     read(
-        runtime,
+        &mut runtime,
         PASS_ORIGIN,
         "/api/bound_ec_tokens",
         &[],

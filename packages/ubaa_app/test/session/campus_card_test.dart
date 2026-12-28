@@ -16,9 +16,18 @@ class _Client extends FakeBridgeSessionClient {
 
 class _Card implements CampusCardService {
   List<String> available = ['icbc'];
+  final code = Completer<CampusCardPayCode>();
+  final history = Completer<CampusCardTrades>();
   final payment = Completer<CampusCardPayment>();
   final started = Completer<void>();
   int writes = 0;
+
+  @override
+  Future<CampusCardPayCode> payCode() => code.future;
+
+  @override
+  Future<CampusCardTrades> trades({required int days, required int page}) =>
+      history.future;
 
   @override
   Future<int> balance() async => 99;
@@ -45,7 +54,35 @@ final class _NativeCard extends Fake implements frb.BridgeClient {
     resolvedRoute: ConnectionMode.direct,
     message: 'private-order',
     diagnosticJson:
-        '{"source":"crates/ubaa_core/src/features/campus_card/mod.rs:57","stage":"confirmation","reason":"bill_mismatch","status":200,"wallet":"private-wallet","money":"private-amount"}',
+        '{"source":"crates/ubaa_core/src/features/campus_card/mod.rs:57",'
+        '"stage":"parse","reason":"order_response_invalid","status":200,'
+        '"upstream_code":406,"upstream_sub_code":4060003,'
+        '"json_types":{"type":"number","sub_type":"string","data":"null"},'
+        '"wallet":"private-wallet","money":"private-amount"}',
+  );
+
+  @override
+  Future<CampusCardPayCode>
+  campusCardPayCode() async => throw const frb.BridgeError(
+    code: frb.BridgeErrorCode.upstreamChanged,
+    kind: frb.ErrorKind.upstream,
+    retryable: false,
+    message: 'private-code',
+    diagnosticJson:
+        '{"stage":"parse","reason":"pay_code_image_invalid","code_img":"private-png","paycode":"private-code"}',
+  );
+
+  @override
+  Future<CampusCardTrades> campusCardTrades({
+    required int days,
+    required int page,
+  }) async => throw const frb.BridgeError(
+    code: frb.BridgeErrorCode.upstreamChanged,
+    kind: frb.ErrorKind.upstream,
+    retryable: false,
+    message: 'private-trade',
+    diagnosticJson:
+        '{"stage":"parse","reason":"trade_date_invalid","merName":"private-merchant"}',
   );
 
   @override
@@ -95,6 +132,58 @@ void main() {
 
   Matcher issue(UbaaErrorCode code) =>
       isA<UiError>().having((e) => e.code, 'code', code);
+
+  test('退出后迟到的付款码和流水不交付给新会话', () async {
+    final code = card.payCode();
+    final history = card.trades(days: 7, page: 1);
+    await session.logout();
+    final blocked = issue(UbaaErrorCode.operationConflict);
+    final checkCode = expectLater(code, throwsA(blocked));
+    final checkHistory = expectLater(history, throwsA(blocked));
+    client.campusCard.code.complete(
+      CampusCardPayCode(
+        name: '合成姓名',
+        studentId: 'fixture',
+        balanceCents: 100,
+        imagePng: base64Decode('AQID'),
+        fetchedAt: 1000,
+      ),
+    );
+    client.campusCard.history.complete(
+      const CampusCardTrades(items: [], hasMore: false),
+    );
+    await Future.wait([checkCode, checkHistory]);
+  });
+
+  test('取码和流水失败仅记录安全诊断，不上传支付遥测', () async {
+    final log = LocalDiagnostics()..bindAccount('fixture');
+    final sink = MockTelemetryClient();
+    final service = SessionServices(
+      _BoundClient(),
+      log,
+      () => true,
+      (_) {},
+      <T>(Future<T> f) => f,
+      HostTelemetryRecorder(log)..connect(sink),
+    ).campusCard!;
+    await expectLater(
+      service.payCode(),
+      throwsA(issue(UbaaErrorCode.upstreamChanged)),
+    );
+    await expectLater(
+      service.trades(days: 7, page: 1),
+      throwsA(issue(UbaaErrorCode.upstreamChanged)),
+    );
+    expect(
+      log.records.map((r) => r.operation),
+      containsAll([
+        DiagnosticOperation.campusCardPayCode,
+        DiagnosticOperation.campusCardTrades,
+      ]),
+    );
+    expect(log.exportText(), isNot(contains('private-')));
+    expect(sink.events, isEmpty);
+  });
 
   test('重复获取的服务保持同一账号范围，失效钱包与退出后的旧回调都不得建单', () async {
     expect(session.current.campusCard, same(card));
@@ -156,7 +245,7 @@ void main() {
     expect(log.recent, hasLength(2));
     expect(log.issue(reported.first.issueId!)!.event['cause'], 'network');
     final summary = log.formatSummaryText(id);
-    expect(summary, contains('bill_mismatch'));
+    expect(summary, contains('order_response_invalid'));
     expect(summary, isNot(contains('private-')));
     final report = log.exportText(issueId: id);
     final row = (jsonDecode(report)['events'] as List).single;
@@ -167,6 +256,13 @@ void main() {
     expect(row['route'], 'direct');
     expect(row['latency_ms'], isNonNegative);
     expect(row['diagnostic']['status'], 200);
+    expect(row['diagnostic']['upstream_code'], 406);
+    expect(row['diagnostic']['upstream_sub_code'], 4060003);
+    expect(row['diagnostic']['json_types'], {
+      'type': 'number',
+      'sub_type': 'string',
+      'data': 'null',
+    });
     expect(report, isNot(contains('private-')));
     expect(sink.events, isEmpty);
     await log.flushed;
@@ -181,7 +277,7 @@ void main() {
     restored.bindAccount('private-account');
     await restored.flushed;
     expect(restored.issue(id)?.event['feature'], 'campus_card');
-    expect(restored.formatSummaryText(id), contains('bill_mismatch'));
+    expect(restored.issue(id)?.event['diagnostic'], row['diagnostic']);
     expect(restored.exportText(), isNot(contains('private-')));
   });
 

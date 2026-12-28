@@ -5,6 +5,8 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 
+import '../platform/campus_card_biometrics.dart';
+
 class HostLocalDataStores {
   const HostLocalDataStores({
     required this.campusPreferenceStore,
@@ -220,23 +222,8 @@ class HostLocalData {
           }
           for (final store in _stores._standardMigratableStores) {
             owner.checkCurrent();
-            try {
-              changed =
-                  await store.migrateAccount(alias, owner.accountKey) ||
-                  changed;
-            } on Object catch (error, stack) {
-              if (store == _stores.campusCardStore &&
-                  _isMounted() &&
-                  owner.isActive) {
-                owner.diagnostics.capture(
-                  DiagnosticOperation.campusCardSettings,
-                  error,
-                  stack,
-                  background: true,
-                );
-              }
-              rethrow;
-            }
+            changed =
+                await store.migrateAccount(alias, owner.accountKey) || changed;
           }
           owner.checkCurrent();
           if (_isMounted() && changed) _preferencesChanged();
@@ -284,6 +271,14 @@ class HostLocalData {
     DiagnosticOperation.campusCardSettings,
     _stores.campusCardStore.read,
   );
+
+  Future<bool> verifyCampusCard(
+    CampusCardVerification purpose,
+  ) => _cardPreference(switch (purpose) {
+    CampusCardVerification.settings => DiagnosticOperation.campusCardSettings,
+    CampusCardVerification.recharge => DiagnosticOperation.campusCardRecharge,
+    CampusCardVerification.payCode => DiagnosticOperation.campusCardPayCode,
+  }, (_) => verifyCampusCardBiometrics(purpose));
 
   Future<void> saveCampusCardSettings(CampusCardSettings settings) =>
       _cardPreference(

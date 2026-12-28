@@ -294,7 +294,7 @@ impl TelemetryEvent {
             && error
                 .diagnostic
                 .as_deref()
-                .is_none_or(crate::error::ErrorDiagnostic::is_valid)
+                .is_none_or(crate::error::ErrorDiagnostic::is_valid_for_telemetry)
             && error
                 .source
                 .as_ref()

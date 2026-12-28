@@ -8,6 +8,7 @@ import 'package:ubaa_app/domain.dart';
 import 'package:ubaa_app/platform.dart';
 import 'package:ubaa_app/ui.dart';
 
+import '../platform/campus_card_biometrics.dart';
 import 'coordinators/app_service_popups.dart';
 import 'coordinators/feature_access.dart';
 import 'coordinators/grade_score_watch.dart';
@@ -482,6 +483,12 @@ final class _HostShellAdapter implements UbaaShellHost {
   final CampusAccountService? campusAccountService;
   @override
   CampusCardService? get campusCardService => _auth.campusCard;
+  @override
+  CampusCardVerifier? get verifyCampusCard =>
+      supportsCampusCardBiometrics ? _localData.verifyCampusCard : null;
+  @override
+  Future<bool> canOfferCampusCardBiometrics() =>
+      campusCardBiometricsAvailable();
   @override
   Future<CampusCardSettings?> readCampusCardSettings() =>
       _localData.readCampusCardSettings();

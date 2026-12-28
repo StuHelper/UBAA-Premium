@@ -20,6 +20,9 @@ pub struct ErrorDiagnostic {
     pub json_types: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream_code: Option<i64>,
+    /// 航财通建单的本地诊断子码，不进入应用服务遥测。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream_sub_code: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,8 +64,12 @@ impl ErrorDiagnostic {
     pub fn is_valid(&self) -> bool {
         self.upstream_code
             .is_none_or(|v| bounded_upstream_code(v).is_some())
+            && self.upstream_sub_code.is_none_or(|code| {
+                self.upstream_code == Some(406) && ORDER_SUB_CODES.contains(&code)
+            })
             && self.json_types.iter().all(|(key, value)| {
-                JSON_FIELDS.contains(&key.as_str()) && JSON_TYPES.contains(&value.as_str())
+                (JSON_FIELDS.contains(&key.as_str()) || ORDER_FIELDS.contains(&key.as_str()))
+                    && JSON_TYPES.contains(&value.as_str())
             })
             && self.source.len() <= 200
             && SOURCE.is_match(&self.source)
@@ -87,6 +94,22 @@ impl ErrorDiagnostic {
             })
     }
 
+    pub(crate) fn is_valid_for_telemetry(&self) -> bool {
+        self.upstream_sub_code.is_none()
+            && self
+                .json_types
+                .keys()
+                .all(|key| JSON_FIELDS.contains(&key.as_str()))
+            && self.is_valid()
+    }
+
+    fn is_order_response(&self) -> bool {
+        matches!(
+            self.reason.as_deref(),
+            Some("order_response_invalid" | "order_conflict" | "conflict_response_invalid")
+        )
+    }
+
     pub(super) fn at(location: &std::panic::Location<'_>) -> Self {
         Self {
             source: format!("{}:{}", location.file().replace('\\', "/"), location.line()),
@@ -94,9 +117,10 @@ impl ErrorDiagnostic {
         }
     }
 
-    /// 只提取响应类别和经过逐字确认的业务提示，不保留业务字段值。
+    /// 只提取响应结构、受限业务码和经过逐字确认的业务提示。
     pub(crate) fn response(&mut self, body: &[u8], status: Option<u16>, code_field: Option<&str>) {
         self.upstream_code = None;
+        self.upstream_sub_code = None;
         self.upstream_message = None;
         self.json_types.clear();
         self.json_line = None;
@@ -110,7 +134,12 @@ impl ErrorDiagnostic {
                         .and_then(|key| value.get(key))
                         .and_then(|raw| raw.as_i64().or_else(|| raw.as_str()?.parse::<i64>().ok()))
                         .and_then(bounded_upstream_code);
-                    for key in JSON_FIELDS {
+                    let order = code_field == Some("type") && self.is_order_response();
+                    if order && self.upstream_code == Some(406) {
+                        self.upstream_sub_code = value.get("sub_type").and_then(order_sub_code);
+                    }
+                    let extra = if order { &ORDER_FIELDS[..] } else { &[] };
+                    for &key in JSON_FIELDS.iter().chain(extra) {
                         let mut item = Some(&value);
                         for part in key.split('.') {
                             item = item.and_then(|v| v.get(part));
@@ -162,6 +191,18 @@ impl ErrorDiagnostic {
 
 pub(super) fn bounded_upstream_code(code: i64) -> Option<i64> {
     i32::try_from(code).ok().map(i64::from)
+}
+
+const ORDER_FIELDS: [&str; 2] = ["type", "sub_type"];
+const ORDER_SUB_CODES: std::ops::RangeInclusive<i64> = 4_060_000..=4_069_999;
+
+// 仅诊断已观察到的 406xxxx 格式，不据此判断订单状态或允许重试。
+fn order_sub_code(raw: &serde_json::Value) -> Option<i64> {
+    let code = match raw.as_str() {
+        Some(s) if s.len() == 7 => s.parse().ok()?,
+        _ => raw.as_i64()?,
+    };
+    ORDER_SUB_CODES.contains(&code).then_some(code)
 }
 
 const JSON_FIELDS: [&str; 14] = [
@@ -223,6 +264,30 @@ mod tests {
             diagnostic.upstream_message.as_deref(),
             Some("报名失败，该课程人数已满")
         );
+    }
+
+    #[test]
+    fn 仅保留符合冲突码格式的子码并区分空值和缺失() {
+        let mut diagnostic = ErrorDiagnostic::at(std::panic::Location::caller());
+        diagnostic.reason = Some("order_response_invalid".into());
+        for (body, expected) in [
+            (r#"{"type":406,"sub_type":4060123}"#, Some(4_060_123)),
+            (r#"{"type":500,"sub_type":4060002}"#, None),
+            (r#"{"type":406,"sub_type":"04060002"}"#, None),
+            (r#"{"type":406,"sub_type":"private-order"}"#, None),
+            (r#"{"type":406,"sub_type":123456789}"#, None),
+            (r#"{"type":406,"sub_type":null}"#, None),
+        ] {
+            diagnostic.response(body.as_bytes(), Some(200), Some("type"));
+            assert_eq!(diagnostic.upstream_sub_code, expected);
+            let text = diagnostic.to_json().unwrap();
+            assert!(!text.contains("private-") && !text.contains("123456789"));
+        }
+        assert_eq!(diagnostic.json_types["sub_type"], "null");
+        diagnostic.response(br#"{"type":406}"#, Some(200), Some("type"));
+        assert!(!diagnostic.json_types.contains_key("sub_type"));
+        diagnostic.upstream_sub_code = Some(123_456_789);
+        assert!(diagnostic.to_json().is_none());
     }
 
     #[test]

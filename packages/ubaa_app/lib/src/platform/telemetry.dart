@@ -323,7 +323,9 @@ TelemetryRecord? sanitizeTelemetryRecord(
     if (!effectivePolicy.allowsField(key)) return;
     if (key == 'diagnostic' && value is String) {
       final diagnostic = ErrorDiagnostic.parse(value);
-      if (diagnostic != null) clean[key] = jsonEncode(diagnostic.toJson());
+      if (diagnostic != null && !diagnostic.isLocalOnly) {
+        clean[key] = jsonEncode(diagnostic.toJson());
+      }
       return;
     }
     final accepted = switch (key) {

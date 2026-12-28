@@ -7,6 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import cn.edu.ubaa.ubaa_flutter.platform.AppUpdateChannel
 import cn.edu.ubaa.ubaa_flutter.platform.AppearanceChannel
 import cn.edu.ubaa.ubaa_flutter.platform.AgendaFileChannel
+import cn.edu.ubaa.ubaa_flutter.platform.CampusCardBiometrics
 import cn.edu.ubaa.ubaa_flutter.platform.DefaultNetworkChannel
 import cn.edu.ubaa.ubaa_flutter.platform.PrivatePaths
 import cn.edu.ubaa.ubaa_flutter.widgets.WidgetChannel
@@ -20,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var scheduleWidgets: WidgetChannel? = null
     private var appearance: AppearanceChannel? = null
     private var agendaFiles: AgendaFileChannel? = null
+    private var cardBiometrics: CampusCardBiometrics? = null
     private val widgetLaunch = WidgetLaunchInbox()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +49,12 @@ class MainActivity : FlutterActivity() {
         scheduleWidgets = WidgetChannel(this, flutterEngine.dartExecutor.binaryMessenger, widgetLaunch)
         appearance = AppearanceChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         agendaFiles = AgendaFileChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        cardBiometrics = CampusCardBiometrics(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onStop() {
+        cardBiometrics?.cancel()
+        super.onStop()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
@@ -55,6 +63,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        cardBiometrics?.dispose()
+        cardBiometrics = null
         updates?.dispose()
         updates = null
         network?.dispose()

@@ -10,12 +10,14 @@ import '../../shared/dialogs/confirmation.dart';
 import '../../shared/feedback.dart';
 import '../../theme.dart';
 import 'balance.dart';
+import 'dialogs.dart';
 
 /// 首页与各标签页的充值入口共用同一笔付款状态，返回或刷新页面不会解除核对要求。
 class CampusCardHome {
   CampusCardHome({
     required this.changed,
     required this.readSettings,
+    required this.canOfferBiometrics,
     required this.saveSettings,
     required this.readReview,
     required this.saveReview,
@@ -27,6 +29,9 @@ class CampusCardHome {
 
   final VoidCallback changed;
   final Future<CampusCardSettings?> Function() readSettings;
+  final Future<bool> Function() canOfferBiometrics;
+  CampusCardVerifier? _verify;
+  bool get supportsBiometrics => _verify != null;
   final Future<void> Function(CampusCardSettings) saveSettings;
   final Future<bool> Function() readReview;
   final Future<void> Function(bool) saveReview;
@@ -47,12 +52,24 @@ class CampusCardHome {
   CampusCardSettings? settings;
   int? _balance;
   UiError? settingsIssue;
+  bool _settingsReady = false;
+  Future<void>? _restoring;
+  bool _saving = false;
+  bool _changingProtection = false;
+  bool get settingsLoaded =>
+      _settingsReady && settingsIssue == null && !_changingProtection;
+  bool get settingsReady => settingsLoaded && !_saving;
   bool _reviewReady = false;
   bool clearing = false;
-  bool get canPay => _reviewReady && !needsReview && !paying && !clearing;
+  bool get canPay =>
+      settingsReady && _reviewReady && !needsReview && !paying && !clearing;
+  bool get canChangeTab => !paying && !_changingProtection;
+  Completer<void>? _issuing;
   Future<void>? _refresh;
   bool _disposed = false;
   bool paying = false;
+  bool _verifying = false;
+  String get progress => _verifying ? '正在验证身份…' : '正在充值…';
   bool needsReview = false;
   String? message;
   UiError? issue;
@@ -61,12 +78,14 @@ class CampusCardHome {
   bool get _stale => metricsSlot()?.value.stale ?? false;
 
   void bind({
+    required CampusCardVerifier? verify,
     required CampusCardService? service,
     required CampusAccountService? portal,
     required ValueListenable<CampusAccountOverview>? overview,
     required bool reset,
     required bool accountChanged,
   }) {
+    _verify = verify;
     final activeOverview = portal != null && service != null ? overview : null;
     if (!reset &&
         !accountChanged &&
@@ -86,6 +105,7 @@ class CampusCardHome {
     _refresh = null;
     settings = null;
     settingsIssue = null;
+    _settingsReady = false;
     if (accountChanged) {
       _accountRevision++;
       _discardThrough = null;
@@ -95,12 +115,16 @@ class CampusCardHome {
       issue = null;
       needsReview = false;
       paying = false;
+      _verifying = false;
+      _saving = false;
+      _changingProtection = false;
+      _issuing = null;
       clearing = false;
     }
     if (service != null) {
       final revision = generation.value;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_current(revision)) unawaited(_restore(revision));
+      _restoring = WidgetsBinding.instance.endOfFrame.then((_) async {
+        if (_current(revision)) await _restore(revision);
       });
     }
   }
@@ -120,17 +144,74 @@ class CampusCardHome {
       _reviewReady = true;
       changed();
     }
-    if (_portal == null) return;
+    await loadSettings();
+  }
+
+  // 详情页也需要验证策略。读取失败或尚未完成时不能按默认关闭处理。
+  Future<void> loadSettings() async {
+    final revision = generation.value;
+    settingsIssue = null;
+    _settingsReady = false;
+    changed();
     try {
       final stored = await readSettings();
-      if (!_current(revision) || stored == null || settings != null) return;
+      if (!_current(revision)) return;
       settings = stored;
     } on Object catch (error) {
-      if (!_current(revision) || settings != null) return;
-      if (error is UiError) settingsIssue = error;
+      if (!_current(revision)) return;
+      settingsIssue = error is UiError
+          ? error
+          : const UiError(
+              code: UbaaErrorCode.internalError,
+              title: '无法读取支付设置',
+              message: '请重新读取支付设置后再付款。',
+            );
     }
+    _settingsReady = true;
     changed();
-    await refresh();
+    // 进入校园卡只需要本机验证策略，不必等待门户余额刷新。
+    unawaited(refresh());
+  }
+
+  /// 首次选择在原页面完成，只有明确选择并保存成功后才允许跳转。
+  Future<bool> prepareEntry(
+    BuildContext context,
+    bool Function() current,
+  ) async {
+    if (!supportsBiometrics || settings?.hasBiometricChoice == true) {
+      return true;
+    }
+    try {
+      if (!await canOfferBiometrics()) return true;
+      if (!current()) return false;
+      if (service == null) {
+        if (context.mounted) UbaaFeedback.show(context, '校园卡暂不可用，请稍后重试');
+        return false;
+      }
+      if (settingsIssue != null) {
+        await loadSettings();
+      } else if (!_settingsReady) {
+        await _restoring;
+      }
+      if (!context.mounted || !current()) return false;
+      if (settingsIssue case final issue?) {
+        UbaaFeedback.showError(context, '无法读取支付设置，请重试', issue);
+        return false;
+      }
+      if (!settingsReady) return false;
+      final value = settings ?? CampusCardSettings.defaults;
+      if (value.hasBiometricChoice) return true;
+      final enable = await offerCampusCardBiometrics(context, generation);
+      if (enable == null || !current()) return false;
+      if (enable && !await verifySettings()) return false;
+      if (!current()) return false;
+      return await save(value.copyWith(biometric: enable));
+    } on Object catch (error) {
+      if (context.mounted && current()) {
+        UbaaFeedback.showError(context, '未能完成校园卡生物验证设置', error);
+      }
+      return false;
+    }
   }
 
   void dispose() {
@@ -144,16 +225,67 @@ class CampusCardHome {
   bool _current(int revision) => !_disposed && revision == generation.value;
   bool _sameAccount(int revision) => !_disposed && revision == _accountRevision;
 
-  Future<void> save(CampusCardSettings value) async {
+  Future<bool> verifySettings() async {
     final revision = generation.value;
-    await saveSettings(value);
-    if (!_current(revision)) return;
-    settings = value;
-    settingsIssue = null;
-    _invalidateBalance();
-    _refresh = null;
-    changed();
-    unawaited(refresh());
+    if (!settingsReady || paying || clearing) return false;
+    return await _verify?.call(CampusCardVerification.settings) == true &&
+        _current(revision);
+  }
+
+  Future<bool> verifyPayCode() async {
+    final revision = generation.value;
+    if (!settingsLoaded || _verify == null) {
+      throw const UiError(
+        code: UbaaErrorCode.businessUnavailable,
+        title: '无法验证身份',
+        message: '暂时无法使用校园卡生物验证。',
+      );
+    }
+    return await _verify!(CampusCardVerification.payCode) && _current(revision);
+  }
+
+  // 旧页面可能已销毁，但取码 POST 仍在途。只等它结束，绝不复用旧码。
+  Future<CampusCardPayCode?> requestCode(bool Function() visible) async {
+    while (_issuing != null) {
+      await _issuing!.future;
+    }
+    if (!visible() || !settingsLoaded || service == null) return null;
+    final attempt = _issuing = Completer<void>();
+    try {
+      return await service!.payCode();
+    } finally {
+      if (identical(_issuing, attempt)) _issuing = null;
+      attempt.complete();
+    }
+  }
+
+  Future<bool> save(CampusCardSettings value) async {
+    if (!settingsReady || paying || clearing) return false;
+    final revision = generation.value;
+    final account = _accountRevision;
+    _saving = true;
+    _changingProtection =
+        value.verifyPayCode != (settings?.verifyPayCode ?? false);
+    if (_changingProtection) changed();
+    try {
+      await saveSettings(value);
+      if (!_current(revision)) return false;
+      final previous = settings;
+      settings = value;
+      if (previous?.thresholdCents != value.thresholdCents ||
+          previous?.wallet != value.wallet ||
+          previous?.rechargeCents != value.rechargeCents) {
+        _invalidateBalance();
+        _refresh = null;
+      }
+    } finally {
+      if (_sameAccount(account)) {
+        _saving = false;
+        _changingProtection = false;
+        changed();
+      }
+    }
+    return true;
   }
 
   void _invalidateBalance() {
@@ -165,7 +297,13 @@ class CampusCardHome {
 
   /// 航财通的新读数只能撤销旧提醒，重新启用仍需门户在线确认。
   void observeRechargeBalance(int cents) {
-    if (_disposed || settings == null || settings!.promptsFor(cents)) return;
+    final current = settings;
+    if (_disposed ||
+        current == null ||
+        current.thresholdCents == 0 ||
+        current.promptsFor(cents)) {
+      return;
+    }
     _discardThrough = now();
     _invalidateBalance();
     _refresh = null;
@@ -264,17 +402,56 @@ class CampusCardHome {
   Future<void> recharge(int cents, String wallet, {bool quick = false}) async {
     final service = this.service;
     if (_disposed || service == null || !canPay) return;
+    if (quick &&
+        (!_freshBalance ||
+            settings?.wallet != wallet ||
+            settings?.rechargeCents != cents ||
+            settings?.promptsFor(_balance) != true)) {
+      return;
+    }
     final account = _accountRevision;
     final revision = generation.value;
     final expires = _expiresAt;
+    final verify = _verify;
+    final requireVerification =
+        verify != null &&
+        (settings?.requiresVerification(quick: quick) ?? false);
     paying = true;
+    _verifying = requireVerification;
     message = null;
     issue = null;
     _invalidateBalance();
     _refresh = null;
     final reading = _readingRevision;
+    bool valid() =>
+        _current(revision) &&
+        (!quick ||
+            (reading == _readingRevision &&
+                expires?.isAfter(now()) == true &&
+                !_stale));
     changed();
     try {
+      if (requireVerification) {
+        try {
+          final verified = await verify(CampusCardVerification.recharge);
+          if (!_sameAccount(account)) return;
+          if (!verified) {
+            message = '已取消验证，未发起充值。';
+            return;
+          }
+        } on Object catch (error) {
+          if (!_sameAccount(account)) return;
+          issue = error is UiError ? error : null;
+          message = issue?.message ?? '未通过生物验证，未发起充值。';
+          return;
+        }
+        if (!valid()) {
+          message = '充值条件已变化，本次未发起付款。';
+          return;
+        }
+        _verifying = false;
+        changed();
+      }
       try {
         await saveReview(true);
       } on Object catch (error) {
@@ -285,11 +462,7 @@ class CampusCardHome {
       }
       if (!_sameAccount(account)) return;
       // 本机写入期间也可能断网、切换校区，或收到较新的门户余额。
-      if (!_current(revision) ||
-          quick &&
-              (reading != _readingRevision ||
-                  expires?.isAfter(now()) != true ||
-                  _stale)) {
+      if (!valid()) {
         message = '充值条件已变化，本次未发起付款。';
       } else {
         await _submit(service, account, cents, wallet);
@@ -304,8 +477,11 @@ class CampusCardHome {
       }
     } finally {
       if (_sameAccount(account)) {
+        final aborted = _verifying;
+        _verifying = false;
         paying = false;
         changed();
+        if (aborted && _current(revision)) unawaited(refresh());
       }
     }
   }
@@ -390,8 +566,8 @@ class CampusCardHome {
     return _CardReminder(
       balance: quick ? _balance : null,
       detail: paying
-          ? '正在充值…'
-          : message ?? campusCardWalletName(settings!.wallet),
+          ? progress
+          : message ?? campusCardWalletName(settings!.wallet!),
       onTap: open,
       action: quick
           ? _quickButton(settings)
@@ -417,7 +593,8 @@ class CampusCardHome {
     final cents = settings.rechargeCents;
     final amount = cents % 100 == 0 ? '${cents ~/ 100}' : campusCardYuan(cents);
     return Semantics(
-      hint: '直接使用${campusCardWalletName(settings.wallet)}支付',
+      hint:
+          '${supportsBiometrics && settings.requiresVerification(quick: true) ? '验证后' : '直接'}使用${campusCardWalletName(settings.wallet!)}支付',
       child: FilledButton.tonal(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 36),
@@ -430,7 +607,7 @@ class CampusCardHome {
               reading == _readingRevision &&
               identical(this.settings, settings) &&
               settings.promptsFor(_balance)) {
-            unawaited(recharge(cents, settings.wallet, quick: true));
+            unawaited(recharge(cents, settings.wallet!, quick: true));
           }
         },
         child: Text('充值 ¥$amount'),
