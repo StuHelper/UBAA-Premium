@@ -168,6 +168,27 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁、未绑定仓储、账号代次撤销或存储损坏时返回稳定缓存错误。
   Future<BridgeCacheUsage> cacheUsage();
 
+  /// 读取本人校园卡余额，单位为分。
+  ///
+  /// # Errors
+  /// 账号不可用或余额无法核对。
+  Future<int> campusCardBalance();
+
+  /// 提交一次用户确认的充值。金额单位为分。
+  ///
+  /// # Errors
+  /// 输入无效、钱包不可用或交易失败。结果不明返回 `OutcomeUnknown`，禁止自动重发。
+  Future<CampusCardPayment> campusCardRecharge({
+    required int cents,
+    required String wallet,
+  });
+
+  /// 读取本人已绑定的钱包银行代码。
+  ///
+  /// # Errors
+  /// 账号不可用或钱包信息无法核对。
+  Future<List<String>> campusCardWallets();
+
   Future<(BridgeCampusMetrics, BridgeReadMeta)?> campusMetrics({
     required BridgeReadMode mode,
   });

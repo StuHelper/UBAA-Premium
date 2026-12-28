@@ -1113,6 +1113,8 @@ class CampusAmount {
 
 enum CampusArea { beijing, hangzhou }
 
+enum CampusCardPayment { paid, syncing }
+
 enum CampusPreference { auto, beijing, hangzhou }
 
 class CaptchaFrame {

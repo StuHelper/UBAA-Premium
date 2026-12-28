@@ -1655,6 +1655,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CampusArea dco_decode_campus_area(dynamic raw);
 
   @protected
+  CampusCardPayment dco_decode_campus_card_payment(dynamic raw);
+
+  @protected
   CampusPreference dco_decode_campus_preference(dynamic raw);
 
   @protected
@@ -5519,6 +5522,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusArea sse_decode_campus_area(SseDeserializer deserializer);
+
+  @protected
+  CampusCardPayment sse_decode_campus_card_payment(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CampusPreference sse_decode_campus_preference(SseDeserializer deserializer);
@@ -10344,6 +10352,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_campus_area(CampusArea self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_campus_card_payment(
+    CampusCardPayment self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_campus_preference(
