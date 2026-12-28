@@ -606,6 +606,7 @@ async fn temporary_readback_failure_can_only_repeat_the_read() {
 #[tokio::test]
 async fn card_failures_report_actual_route_and_safe_reason() {
     for (status, body, code, reason) in [
+        (200, "{", ErrorCode::ParseError, "json_invalid"),
         (
             403,
             "private-details",
@@ -667,4 +668,44 @@ async fn malformed_identity_and_payment_eligibility_are_not_user_errors() {
     }
     mock.assert_exhausted().unwrap();
     assert_eq!(mock.write_requests().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn pending_readbacks_retain_the_original_payment_failure() {
+    let mut steps = preflight();
+    steps.extend([
+        created(),
+        checkout("0.10"),
+        ExpectedRequest::new(
+            HttpMethod::Get,
+            PAY,
+            HttpResponse::new(502, PAY, b"private-detail".to_vec()),
+        ),
+        bill("0"),
+        bill("0"),
+        bill("0"),
+    ]);
+    let mock = MockTransport::new(steps);
+    let (_root, client) = setup(mock.clone());
+    let error = client
+        .campus_card_recharge(10, "icbc")
+        .await
+        .unwrap_err()
+        .error;
+    assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+    assert!(!error.retryable);
+    assert_eq!(error.diagnostic().status, Some(502));
+    assert_eq!(
+        error.diagnostic().reason.as_deref(),
+        Some("http_server_error")
+    );
+    assert!(
+        !error
+            .diagnostic()
+            .to_json()
+            .unwrap()
+            .contains("private-detail")
+    );
+    mock.assert_exhausted().unwrap();
+    assert_eq!(mock.write_requests().unwrap().len(), 2);
 }

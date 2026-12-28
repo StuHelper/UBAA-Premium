@@ -176,9 +176,15 @@ pub(super) fn payment_key(key: &str) -> bool {
 
 // 部分异常消息包含回跳链接或字段赋值，无法保证能按独立 URL 正确拆分。
 pub(super) fn has_payment_reference(text: &str) -> bool {
-    ASSIGNMENT
-        .captures_iter(text)
-        .any(|parts| payment_key(&normalized(&parts[1])))
+    // 能解析的嵌套 JSON 已在调用方递归处理。剩下的片段、HTML 和支付链接不能原样导出。
+    text.trim_start().starts_with(['{', '['])
+        || text.contains('<')
+        || QUERY
+            .captures_iter(text)
+            .any(|p| payment_key(&normalized(&p[2])))
+        || ASSIGNMENT
+            .captures_iter(text)
+            .any(|p| payment_key(&normalized(&p[1])))
 }
 
 pub(super) fn query_key(key: &str, repair: bool) -> bool {

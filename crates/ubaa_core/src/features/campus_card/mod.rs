@@ -202,9 +202,7 @@ fn parse_response<T>(
         return Err(super::http::http_status_error(response, "航财通"));
     }
     let v: Value = serde_json::from_slice(body).map_err(|error| {
-        invalid("json_invalid")
-            .with_json_error(&error, body)
-            .with_http_status(status)
+        UbaaError::json_error(&error, "航财通响应不是有效的 JSON", body).with_http_status(status)
     })?;
     if status == 406 && v["type"].as_u64() != Some(406) {
         return Err(invalid("conflict_response_invalid").with_response(body, Some(status)));
@@ -545,6 +543,7 @@ pub(crate) async fn recharge(
     .await
     .map_err(checkout_error)?;
 
+    let mut payment_failure = None;
     let already_paid = matches!(checkout, Checkout::AlreadyPaid(_));
     let bill = match checkout {
         Checkout::AlreadyPaid(bill) => bill,
@@ -567,9 +566,11 @@ pub(crate) async fn recharge(
                 |_| Ok(()),
             )
             .await
-                && error.code != ErrorCode::OutcomeUnknown
             {
-                return Err(error);
+                if error.code != ErrorCode::OutcomeUnknown {
+                    return Err(error);
+                }
+                payment_failure = Some(error);
             }
             bill
         }
@@ -598,7 +599,10 @@ pub(crate) async fn recharge(
             Err(error) => return Err(unknown(error)),
         }
     }
-    Err(UbaaError::outcome_unknown(UNKNOWN_MESSAGE).with_diagnostic("confirmation", "bill_pending"))
+    // 商城仍未同步时优先报告扣款时的实际错误，不用轮询状态替换原始原因。
+    Err(payment_failure.unwrap_or_else(|| {
+        UbaaError::outcome_unknown(UNKNOWN_MESSAGE).with_diagnostic("confirmation", "bill_pending")
+    }))
 }
 
 #[cfg(test)]

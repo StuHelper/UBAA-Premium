@@ -627,3 +627,19 @@ async fn campus_card_broken_responses_do_not_export_payment_material() {
         assert_eq!(record["response"]["body"], "[已隐藏]");
     }
 }
+
+#[tokio::test]
+async fn campus_card_redacts_embedded_links_and_partial_json_in_messages() {
+    let url = "https://mall.cc-pay.cn/api/payment";
+    let export = record_exchanges(ConnectionMode::Direct, vec![
+        json_exchange(url, &json!({
+            "type":406,
+            "msg":r#"<a href="https://cashier.cc-pay.cn/cashier?id=fixture-private-tx">查看</a>"#,
+            "message":r#"{"cashierUrl":"fixture-private-link"#,
+            "data":{"text":"link=https://mall.cc-pay.cn/transaction_result?billId=fixture-private-bill"}
+        })),
+    ]).await;
+    assert!(!export.contains("fixture-private-"));
+    let report: Value = serde_json::from_str(&export).unwrap();
+    assert_eq!(body(&report["records"][0])["type"], 406);
+}
