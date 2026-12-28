@@ -13,30 +13,45 @@
 
 ### 固定上游快照
 
-以下以 `2.4.0+2401` 为例。确认工作区干净，核对上游提交和版本。每次同步使用新的快照分支和迁移分支。若增强仓库已有该版本的快照，直接使用该快照，不随 `origin/dev` 的更新移动它。
+以下以 `2.4.0+2401` 为例。确认工作区干净，核对上游提交、版本和增强仓库已有的分支。
 
 ```bash
 git status --short --branch
 git fetch --no-tags origin dev
 git fetch --no-tags premium
+git log -1 --oneline origin/dev
 git show origin/dev:version.toml
-git branch --no-track upstream/dev-2.4.0 origin/dev
-just check-fast push
-git push premium upstream/dev-2.4.0:upstream/dev-2.4.0
+git branch -a --list '*upstream/dev-2.4.0' '*sync/premium-2.4.0'
+```
+
+若已有 `premium/upstream/dev-2.4.0`，直接复用该快照。若本地还没有对应分支，用 `git branch --no-track upstream/dev-2.4.0 premium/upstream/dev-2.4.0` 创建。若本地与远端快照不一致，先停止并核对提交。不要随 `origin/dev` 移动已推送的快照。
+
+仅在首次创建快照时执行以下命令。`check-fast` 检查当前 `HEAD`，因此先切到快照分支，再以快照与 `premium/dev` 的共同祖先为基准，检查本次引入的上游改动。直接用 `origin/dev` 作基准会得到空差异。
+
+```bash
+git switch --no-track -c upstream/dev-2.4.0 origin/dev &&
+  base=$(git merge-base HEAD premium/dev) &&
+  just check-fast push --base "$base" &&
+  git push premium HEAD:refs/heads/upstream/dev-2.4.0
 ```
 
 ### 迁移和审核增强功能
 
-从固定快照创建 `sync/premium-2.4.0`。先查看增强版自共同祖先以来的改动。对于上游大幅重构的版本，用 `-s ours` 把旧 `premium/dev` 作为第二个父提交，保留两边历史和上游文件树。**这个合并本身不会带入任何增强功能。** 按模块迁移仍需保留的代码和测试，逐项验证并提交后再推送迁移分支。
+首次迁移时，先查看增强版自共同祖先以来的改动，再从固定快照创建 `sync/premium-2.4.0`。对于上游大幅重构的版本，用 `-s ours` 把旧 `premium/dev` 作为第二个父提交，保留两边历史和上游文件树。**这个合并本身不会带入任何增强功能。** 若迁移分支已推送，跳过这一步，在已有分支上追加提交，不改写历史。
 
 ```bash
 git diff --stat upstream/dev-2.4.0...premium/dev
-git switch -c sync/premium-2.4.0 upstream/dev-2.4.0
-git merge --no-ff -s ours premium/dev -m "merge(premium): 保留旧增强版历史，以 2.4.0 上游快照为迁移起点"
-# 在此逐项迁移、测试和提交增强功能。
-git diff --stat upstream/dev-2.4.0...HEAD
-just check-fast push
-git push premium sync/premium-2.4.0:sync/premium-2.4.0
+git switch -c sync/premium-2.4.0 upstream/dev-2.4.0 &&
+  git merge --no-ff -s ours premium/dev -m "merge(premium): 保留旧增强版历史，以 2.4.0 上游快照为迁移起点"
+```
+
+在迁移分支上按模块迁移、测试并提交增强功能。推送前先对照上游快照审核增强功能，再以合入目标 `premium/dev` 为基准执行快检。
+
+```bash
+git switch sync/premium-2.4.0 &&
+  git diff --stat upstream/dev-2.4.0...HEAD &&
+  just check-fast push --base premium/dev &&
+  git push premium HEAD:refs/heads/sync/premium-2.4.0
 ```
 
 合并前分别人工审核两份差异。
@@ -49,16 +64,22 @@ git push premium sync/premium-2.4.0:sync/premium-2.4.0
 确认 `premium/dev` 上的发布候选提交已通过验证，核对提交哈希后再快进 `premium-main`。若分支已分叉或提交与验收记录不同，先回到开发分支核对变更并重新验证。[夜间完整验收](../../.github/workflows/dev-nightly.yml)从默认分支触发，复用增强仓库自身 `dev` 的工作流。
 
 ```bash
-git fetch --no-tags premium
-git switch premium-dev
-git merge --ff-only premium/dev
-git log -1 --oneline
-git switch premium-main
-git merge --ff-only premium/main
-git merge --ff-only premium-dev
-just check-fast push
-test "$(git rev-parse HEAD)" = "$(git rev-parse premium/dev)" && git push premium premium-main:main
-git switch premium-dev
+git fetch --no-tags premium &&
+  git switch premium-dev &&
+  git merge --ff-only premium/dev &&
+  git log -1 --oneline
+```
+
+确认提交无误后执行快进和推送。
+
+```bash
+git switch premium-main &&
+  git merge --ff-only premium/main &&
+  git merge --ff-only premium-dev &&
+  test "$(git rev-parse HEAD)" = "$(git rev-parse premium/dev)" &&
+  just check-fast push --base premium/main &&
+  git push premium HEAD:refs/heads/main &&
+  git switch premium-dev
 ```
 
 ## 发布 APK

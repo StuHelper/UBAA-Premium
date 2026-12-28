@@ -26,12 +26,12 @@ if ! grep -Fx "target=android-$api" "$ANDROID_AVD_HOME/premium.ini"; then
 fi
 adb=("$ANDROID_HOME/platform-tools/adb" -s emulator-5554)
 "$ANDROID_HOME/emulator/emulator" -avd premium -port 5554 -accel on -no-snapshot \
-  -no-window -no-audio -no-boot-anim -gpu swiftshader -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+  -no-window -no-audio -no-boot-anim -gpu swiftshader -no-metrics > /dev/null 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
 for ((attempt=0; attempt<150; attempt++)); do
   if ! kill -0 "$emulator_pid" 2>/dev/null; then
-    tail -n 30 "$RUNNER_TEMP/emulator.log" >&2
+    echo "Android $api 模拟器在启动完成前退出，尚未安装 APK" >&2
     exit 1
   fi
   if [[ "$("${adb[@]}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
@@ -41,7 +41,6 @@ for ((attempt=0; attempt<150; attempt++)); do
 done
 if ((attempt == 150)); then
   echo "Android $api 模拟器启动超时，尚未安装 APK" >&2
-  tail -n 30 "$RUNNER_TEMP/emulator.log" >&2
   exit 1
 fi
 # 镜像版本可能含次版本号（如 37.0），系统属性只报告主 API。核对 ARM 支持后再安装。
