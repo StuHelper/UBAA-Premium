@@ -16,6 +16,7 @@ pub use ubaa_core::facade::app_service::{
     Feature, Platform, Route, Surface, TimingBucket, TimingMetric, UpdateActiveSource,
     UpdateDownloadSource,
 };
+pub use ubaa_core::facade::campus_card::CampusCardPayment;
 pub use ubaa_core::facade::{
     AccountScope, ActionEligibility, AgendaEditScope, AgendaKind, AgendaSyncAction,
     AgendaSyncPhase, AgendaSyncStatus, BhpanCapabilities, BhpanCapability,
@@ -70,6 +71,12 @@ pub use ubaa_core::facade::{
     MailTrashOutcome, MailTrashStatus,
 };
 pub use ubaa_tools::backend::Space;
+
+#[frb(mirror(CampusCardPayment))]
+pub enum _CampusCardPayment {
+    Paid,
+    Syncing,
+}
 
 #[frb(mirror(CacheError))]
 pub enum _CacheError {

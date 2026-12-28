@@ -18,6 +18,7 @@ pub mod health_cloud;
 pub mod ihome;
 
 pub mod campus;
+pub mod campus_card;
 pub mod dormitory;
 pub mod finance;
 
