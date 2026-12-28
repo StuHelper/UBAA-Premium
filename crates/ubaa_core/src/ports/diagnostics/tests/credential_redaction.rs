@@ -309,6 +309,44 @@ async fn 宿舍电表诊断保留完整目录与公开电表地址() {
 }
 
 #[tokio::test]
+async fn 杭州校园卡回调及查询不导出易通凭据和卡户编号() {
+    let callback = "http://221.12.169.12:18080/easytong_webapp/static/getAuthInfo.html?etToken=fixture-private-et&jumpMod=homeIndex&AccNum=fixture-private-encoded";
+    let text = record_exchanges(
+        ConnectionMode::Direct,
+        vec![
+            redirect_exchange("http://hzsso.buaa.edu.cn/", callback),
+            (
+                HttpRequest::get(callback),
+                HttpResponse::new(200, callback, vec![]),
+            ),
+            json_exchange(
+                HttpRequest::post(
+                    "http://221.12.169.12:18080/easytong_app/GetAccInfo",
+                    b"AccNum=53521".to_vec(),
+                ),
+                &json!({"code":1,"accNum":53521}),
+            ),
+        ],
+    )
+    .await;
+    assert!(!text.contains("fixture-private-"));
+    assert!(!text.contains("53521"));
+    let rows = records(&text);
+    for url in [
+        &rows[0]["response"]["headers"]["Location"][0],
+        &rows[1]["url"],
+        &rows[1]["response"]["url"],
+    ] {
+        assert!(
+            url.as_str()
+                .unwrap()
+                .contains("etToken=[已隐藏]&jumpMod=homeIndex&AccNum=[已隐藏]")
+        );
+    }
+    assert_eq!(response_json(&rows[2])["accNum"], "[已隐藏]");
+}
+
+#[tokio::test]
 async fn 诊断遮蔽认证跳转凭据并保留普通查询() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let routed = |direct| route_url(route, direct);
