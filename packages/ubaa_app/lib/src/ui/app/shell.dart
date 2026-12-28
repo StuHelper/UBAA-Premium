@@ -203,6 +203,7 @@ abstract interface class UbaaShellHost {
   CgyyReservationExecutor? get cgyySubmit;
   SigninCallbacks get signin;
   EvaluationSubmitExecutor? get evaluationSubmit;
+  ValueListenable<EvaluationSubmitProgress?>? get evaluationSubmitProgress;
   SpocFilesAccess? get spocFiles;
   SpocClassroomAccess? get classroomAccess;
   SpocSubmitExecutor? get spocSubmit;
