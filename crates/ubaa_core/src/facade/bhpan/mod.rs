@@ -247,6 +247,18 @@ impl UbaaClient {
         if expected.is_some_and(|expected| expected != &binding) {
             return Err(bhpan_session_changed());
         }
+        #[cfg(feature = "bhpan-publish")]
+        {
+            let cloud = self.lock_bhpan();
+            if cloud.local_account {
+                // 独立账号只有云盘授权，不能触发学校会话恢复。
+                if cloud.binding.as_ref() != Some(&binding) {
+                    return Err(bhpan_session_changed());
+                }
+                let token = cloud.token.clone().ok_or_else(bhpan_session_changed)?;
+                return Ok((token, binding));
+            }
+        }
         let mode = ConnectionMode::Direct;
         if !self.state_for(mode).has_local_session() {
             let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
@@ -423,6 +435,37 @@ impl UbaaClient {
             fetched_at,
         })
     }
+    /// 仅供发布工具使用。独立账号在全新目录内登录云盘，不创建学校 SSO 会话。
+    ///
+    /// # Errors
+    /// 目录已存在、认证失败或无法确认个人库时停止。
+    #[cfg(feature = "bhpan-publish")]
+    pub async fn open_bhpan_publisher(
+        directory: &std::path::Path,
+        account: &str,
+        password: SecretValue,
+    ) -> Result<Self> {
+        std::fs::create_dir(directory)
+            .map_err(|_| UbaaError::invalid_input("发布工具需要全新会话目录"))?;
+        let client = Self::open_with_route_pin(directory, Some(ConnectionMode::Direct))?;
+        client.login_bhpan_publisher(account, &password).await?;
+        Ok(client)
+    }
+
+    #[cfg(feature = "bhpan-publish")]
+    async fn login_bhpan_publisher(&self, account: &str, password: &SecretValue) -> Result<()> {
+        self.bhpan_scope()?;
+        let mut runtime = self.runtime_for(ConnectionMode::Direct);
+        let token = auth::login_local(&mut runtime, account, password).await?;
+        let root = read::personal(&mut runtime, &token).await?;
+        let mut cloud = self.lock_bhpan();
+        cloud.binding = Some(self.bhpan_binding());
+        cloud.local_account = true;
+        cloud.token = Some(token);
+        cloud.personal_root = Some(root);
+        Ok(())
+    }
+
     /// 复用学校 SSO 激活云盘，不接收另一份凭据。
     /// # Errors
     /// 会话、路线或回调无效时返回安全错误。

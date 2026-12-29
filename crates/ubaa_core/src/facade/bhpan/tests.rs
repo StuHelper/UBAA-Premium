@@ -1133,3 +1133,7 @@ async fn 云盘重认证保留验票网络错误() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NetworkError);
 }
+
+#[cfg(feature = "bhpan-publish")]
+#[path = "publisher_tests.rs"]
+mod publisher;

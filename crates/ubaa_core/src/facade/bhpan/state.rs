@@ -34,6 +34,8 @@ impl Authority {
 #[derive(Default)]
 pub(in crate::facade) struct BhpanState {
     pub(super) binding: Option<Binding>,
+    #[cfg(feature = "bhpan-publish")]
+    pub(super) local_account: bool,
     pub(super) token: Option<SecretValue>,
     pub(super) personal_root: Option<parse::Item>,
     pub(super) items: HashMap<String, Authority>,

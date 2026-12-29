@@ -277,6 +277,13 @@ fn 发布失败保留本地原因和公开诊断() {
 
 #[tokio::main]
 async fn main() {
+    if env::args().nth(1).as_deref() == Some("--premium-check") {
+        if let Err(stage) = premium::inspect().await {
+            eprintln!("Premium 云盘只读检查失败：{stage}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if env::args().nth(1).as_deref() == Some("--premium-apk") {
         // 托管 Runner 的日志对外可见，不回显账号、临时授权、远端对象名或认证响应。
         if let Err(stage) = premium::run().await {

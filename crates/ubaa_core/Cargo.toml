@@ -13,6 +13,7 @@ json-schema = ["dep:schemars"]
 ocr = ["dep:tract-onnx"]
 test-support = []
 local-maintainer-diagnostics = []
+bhpan-publish = []
 
 [dependencies]
 schemars = { workspace = true, optional = true, features = ["chrono04", "uuid1"] }
