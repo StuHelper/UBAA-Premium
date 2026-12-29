@@ -12,10 +12,12 @@
     "artifact": "apps/ubaa_flutter/build/windows/x64/runner/Debug"
   },
   {
-    "label": "Android APK (3 ABIs)",
+    "label": "Android APK (arm64-v8a)",
     "os": "ubuntu-24.04",
     "platform": "android-apk",
-    "artifact_id": "android-apk",
+    "android_abi": "arm64-v8a",
+    "android_target": "android-arm64",
+    "artifact_id": "android-apk-arm64-v8a",
     "artifact": "apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk"
   }
 ]
