@@ -10,6 +10,10 @@ on:
         description: 正式发布后将 APK 上传到个人云盘 UBAA-Premium 并公开只读分享，启用应用内更新
         type: boolean
         default: true
+      existing_tag:
+        description: 仅补传最新正式版时填写其标签（如 v2.4.2），保留上方两项勾选。正常发版留空
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'
+    if: github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main' && inputs.existing_tag == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -190,9 +194,43 @@ jobs:
             --target "$GITHUB_SHA" --latest --title "UBAA Premium $TAG" \
             --notes-file release-notes.md
 
+  recover:
+    if: github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main' && inputs.publish && inputs.bhpan && inputs.existing_tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      filename: ${{ steps.check.outputs.filename }}
+      build: ${{ steps.check.outputs.build }}
+      sha256: ${{ steps.check.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 从已发布的原件核对签名证书、架构、构建号和摘要
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.existing_tag }}
+        run: |
+          source scripts/tools/versions.env
+          export ANDROID_BUILD_TOOLS
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" "build-tools;$ANDROID_BUILD_TOOLS"
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          python3 scripts/release/premium_apk.py recover
+
   bhpan:
-    needs: [sign, publish]
-    if: github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main' && inputs.publish && inputs.bhpan
+    needs: [sign, publish, recover]
+    if: >-
+      !cancelled() && github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main' &&
+      inputs.publish && inputs.bhpan &&
+      ((inputs.existing_tag == '' && needs.publish.result == 'success') ||
+      (inputs.existing_tag != '' && needs.recover.result == 'success'))
     runs-on: ubuntu-24.04
     environment: premium-bhpan
     timeout-minutes: 45
@@ -201,10 +239,10 @@ jobs:
     outputs:
       share_id: ${{ steps.upload.outputs.share_id }}
     env:
-      TAG: ${{ needs.sign.outputs.tag }}
-      APK: ${{ needs.sign.outputs.filename }}
-      BUILD: ${{ needs.sign.outputs.build }}
-      SHA256: ${{ needs.sign.outputs.sha256 }}
+      TAG: ${{ needs.sign.outputs.tag || needs.recover.outputs.tag }}
+      APK: ${{ needs.sign.outputs.filename || needs.recover.outputs.filename }}
+      BUILD: ${{ needs.sign.outputs.build || needs.recover.outputs.build }}
+      SHA256: ${{ needs.sign.outputs.sha256 || needs.recover.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,7 +280,8 @@ jobs:
           target/debug/bhpan-publish --premium-apk "$TAG" "$BUILD" "$RUNNER_TEMP/$APK" "$SHA256"
 
   announce:
-    needs: [sign, bhpan]
+    needs: [sign, recover, bhpan]
+    if: "!cancelled() && needs.bhpan.result == 'success'"
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -251,10 +290,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.sign.outputs.tag }}
-          BUILD: ${{ needs.sign.outputs.build }}
-          SHA256: ${{ needs.sign.outputs.sha256 }}
-          APK: ${{ needs.sign.outputs.filename }}
+          TAG: ${{ needs.sign.outputs.tag || needs.recover.outputs.tag }}
+          BUILD: ${{ needs.sign.outputs.build || needs.recover.outputs.build }}
+          SHA256: ${{ needs.sign.outputs.sha256 || needs.recover.outputs.sha256 }}
+          APK: ${{ needs.sign.outputs.filename || needs.recover.outputs.filename }}
           SHARE: ${{ needs.bhpan.outputs.share_id }}
         run: |
           [[ "$BUILD" =~ ^[1-9][0-9]*$ && "$SHARE" =~ ^[A-Za-z0-9_-]+$ ]]

@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, env, fs, path::Path};
 use ubaa_core::facade::{
     BhpanItem, BhpanItemKind, BhpanRootKind, BhpanWriteIntent, ConnectionMode, DualLoginInput,
-    ErrorCode, SecretValue, UbaaClient,
+    ErrorCode, InteractiveRouteResult, InteractiveRouteState, SecretValue, UbaaClient,
 };
 
 use ubaa_core::facade::bhpan::BhpanTransfer;
@@ -87,16 +87,77 @@ async fn folder(
     }
 }
 
+fn check_direct(routes: &[InteractiveRouteResult], submitting: bool) -> Result<()> {
+    let route = routes
+        .iter()
+        .find(|r| r.route == ConnectionMode::Direct)
+        .ok_or("缺少 Direct 认证结果")?;
+    match route.state {
+        InteractiveRouteState::Ready => Ok(()),
+        InteractiveRouteState::Prepared | InteractiveRouteState::CaptchaRequired if !submitting => {
+            Ok(())
+        }
+        InteractiveRouteState::CaptchaRequired => {
+            eprintln!("学校统一认证需要人工验证码");
+            Err("需要人工验证".into())
+        }
+        _ => {
+            if let Some(error) = &route.error {
+                eprintln!("Direct 认证未就绪，状态码 {:?}", error.code);
+            }
+            Err("Direct 认证未就绪".into())
+        }
+    }
+}
+
 async fn login(client: &UbaaClient, username: String, password: SecretValue) -> Result<()> {
     let login = client.interactive_login_cancellation().begin(&username)?;
     println!("准备 Direct 登录");
-    client.prepare_quiet_login_for(&login).await?;
-    client
+    let prepared = client.prepare_quiet_login_for(&login).await?;
+    check_direct(&prepared.routes, false)?;
+    let outcome = client
         .submit_quiet_login(&login, DualLoginInput { username, password })
         .await?;
-    println!("进入云盘认证");
+    // 静默提交成功返回时也可能停在验证码或拒绝状态。先接纳就绪路线，再建立云盘会话。
+    check_direct(&outcome.routes, true)?;
+    client
+        .continue_interactive_login(&login, ConnectionMode::Direct, false)
+        .await?;
+    println!("Direct 登录已确认，进入云盘认证");
     client.bhpan_login().await?;
+    println!("云盘认证完成");
     Ok(())
+}
+
+#[test]
+fn 未就绪的直连不能进入云盘即使另一路线成功() {
+    let route = |route, state| InteractiveRouteResult {
+        route,
+        state,
+        challenge: None,
+        valid_for_millis: 0,
+        frame: None,
+        error: None,
+    };
+    for state in [
+        InteractiveRouteState::Prepared,
+        InteractiveRouteState::CaptchaRequired,
+        InteractiveRouteState::Failed,
+        InteractiveRouteState::Ready,
+    ] {
+        let routes = [
+            route(ConnectionMode::WebVpn, InteractiveRouteState::Ready),
+            route(ConnectionMode::Direct, state),
+        ];
+        assert_eq!(
+            check_direct(&routes, false).is_ok(),
+            state != InteractiveRouteState::Failed
+        );
+        assert_eq!(
+            check_direct(&routes, true).is_ok(),
+            state == InteractiveRouteState::Ready
+        );
+    }
 }
 
 async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {

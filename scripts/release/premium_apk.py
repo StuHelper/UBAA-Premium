@@ -1,6 +1,7 @@
 """构建 arm64-v8a APK。在独立签名环境中核验 Premium 身份，只输出 APK 和摘要。"""
 import argparse
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -132,12 +133,42 @@ def sign(info):
     print(f"已验证 {artifact.name}，构建号 {info['build']}，SHA-256 {digest}")
 
 
+def recover(config, tag, release, directory, tools):
+    """只补传当前版本最新正式包。重新核对线上附件身份，不再生成或签署 APK。"""
+    match = re.fullmatch(r'v' + re.escape(config['version']) + r'(?:-r([1-9][0-9]*))?', tag)
+    if (not match or release['tag_name'] != tag or release['draft'] or release['prerelease']
+            or len(release['assets']) != 1):
+        raise ValueError('补传仅接受当前版本最新的单附件正式发布')
+    info = release_info(config, int(match[1] or 0))
+    asset = release['assets'][0]
+    if asset['name'] != info['filename'] or asset['state'] != 'uploaded':
+        raise ValueError('正式版附件名称或状态不符')
+    apk = directory / info['filename']
+    subprocess.run(['gh', 'release', 'download', tag, '--repo', 'StuHelper/UBAA-Premium',
+                    '--pattern', info['filename'], '--output', apk], check=True)
+    with apk.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if asset['digest'] != 'sha256:' + digest or asset['size'] != apk.stat().st_size:
+        raise ValueError('正式版附件的摘要或大小不符')
+    verify_apk(apk, info, tools)
+    return {**info, 'sha256': digest}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('step', choices=('build', 'sign'))
+    parser.add_argument('step', choices=('build', 'sign', 'recover'))
     parser.add_argument('revision', type=int, nargs='?', help='本地首次发包填 0，签名时沿用构建修订号')
     args = parser.parse_args()
     config = tomllib.loads((ROOT / 'version.toml').read_text())
+    if args.step == 'recover':
+        directory = Path(os.environ['RUNNER_TEMP'])
+        tools = Path(os.environ['ANDROID_HOME']) / 'build-tools' / os.environ['ANDROID_BUILD_TOOLS']
+        release = json.loads((directory / 'release.json').read_text())
+        verified = recover(config, os.environ['TAG'], release, directory, tools)
+        with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+            for key, value in verified.items():
+                print(f'{key}={value}', file=output)
+        return
     revision = args.revision
     if revision is None:
         if args.step != 'build' or os.environ.get('GITHUB_REPOSITORY') != 'StuHelper/UBAA-Premium':

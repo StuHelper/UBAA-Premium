@@ -74,10 +74,10 @@ class PremiumReleaseTest(unittest.TestCase):
         workflow = apk_workflow()
         self.assertEqual(list(workflow['on']), ['workflow_dispatch'])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
-        self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'install', 'publish', 'bhpan', 'announce'})
+        self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'install', 'publish', 'recover', 'bhpan', 'announce'})
         install = workflow['jobs']['install']
         build, sign, publish = (workflow['jobs'][name] for name in ('build', 'sign', 'publish'))
-        self.assertEqual(build['if'], "github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'")
+        self.assertEqual(build['if'], "github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main' && inputs.existing_tag == ''")
         for job in (build, install, publish):
             self.assertNotIn('environment', job)
         for previous, job, source in [('build', build, sign), ('sign', sign, install), ('sign', sign, publish)]:
@@ -158,11 +158,17 @@ class PremiumReleaseTest(unittest.TestCase):
         job = jobs['bhpan']
         self.assertEqual(job['environment'], 'premium-bhpan')
         self.assertEqual(job['permissions'], {'contents': 'read'})
-        self.assertEqual(set(job['needs']), {'sign', 'publish'})
-        self.assertEqual(job['if'], jobs['build']['if'] + ' && inputs.publish && inputs.bhpan')
-        self.assertEqual(set(jobs['announce']['needs']), {'sign', 'bhpan'})
+        self.assertEqual(set(job['needs']), {'sign', 'publish', 'recover'})
+        base = "github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'"
+        self.assertEqual(jobs['recover']['if'], base + " && inputs.publish && inputs.bhpan && inputs.existing_tag != ''")
+        self.assertNotIn('environment', jobs['recover'])
+        self.assertEqual(job['if'], "!cancelled() && " + base + " && inputs.publish && inputs.bhpan && "
+                         "((inputs.existing_tag == '' && needs.publish.result == 'success') || "
+                         "(inputs.existing_tag != '' && needs.recover.result == 'success'))")
+        self.assertEqual(set(jobs['announce']['needs']), {'sign', 'recover', 'bhpan'})
+        self.assertEqual(jobs['announce']['if'], "!cancelled() && needs.bhpan.result == 'success'")
         self.assertNotIn('environment', jobs['announce'])
-        self.assertEqual(job['env']['SHA256'], '${{ needs.sign.outputs.sha256 }}')
+        self.assertEqual(job['env']['SHA256'], '${{ needs.sign.outputs.sha256 || needs.recover.outputs.sha256 }}')
         steps = {step.get('id'): step.get('run') for step in job['steps']}
         with tempfile.TemporaryDirectory() as folder:
             apk = Path(folder) / 'UBAA-Premium-2.4.2-arm64-v8a.apk'
@@ -227,6 +233,38 @@ exit 42
             data['assets'][0]['digest'] = 'sha256:' + 'cd' * 32
             self.assertNotEqual(announce().returncode, 0)
             self.assertFalse(result.exists())
+
+    def test_仅补传当前正式包且重验签名和摘要(self):
+        from scripts.release import premium_apk
+        config = {'version': '2.4.2', 'build_number': 2420}
+        tag = 'v2.4.2-r1'
+        expected = premium_apk.release_info(config, 1)
+        digest = hashlib.sha256(b'abc').hexdigest()
+        file = {'name': expected['filename'], 'size': 3, 'state': 'uploaded', 'digest': 'sha256:' + digest}
+        release = {'tag_name': tag, 'draft': False, 'prerelease': False, 'assets': [file]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(premium_apk.subprocess, 'run') as run, \
+                patch.object(premium_apk, 'verify_apk') as verify:
+            directory = Path(folder)
+            apk = directory / file['name']
+            apk.write_bytes(b'abc')
+
+            def recover(metadata):
+                return premium_apk.recover(config, tag, metadata, directory, Path('tools'))
+
+            for invalid in [{'draft': True}, {'prerelease': True}, {'tag_name': 'v2.4.2'},
+                            {'assets': [file, file]}, {'assets': [file | {'name': 'debug.apk'}]}]:
+                with self.assertRaises(ValueError):
+                    recover(release | invalid)
+            run.assert_not_called()
+            self.assertEqual(recover(release), expected | {'sha256': digest})
+            self.assertEqual(run.call_args.args[0][:4], ['gh', 'release', 'download', tag])
+            verify.assert_called_once_with(apk, expected, Path('tools'))
+            verify.side_effect = ValueError('签名不匹配')
+            with self.assertRaisesRegex(ValueError, '签名不匹配'):
+                recover(release)
+            apk.write_bytes(b'xyz')
+            with self.assertRaisesRegex(ValueError, '摘要'):
+                recover(release)
 
     def test_首发完全对齐上游版本和构建号(self):
         from scripts.release.premium_apk import release_info

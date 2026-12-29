@@ -216,7 +216,12 @@ pub(super) async fn run() -> Result<()> {
             .map_err(|_| "初始化失败")?;
     super::login(&client, username, SecretValue::new(password))
         .await
-        .map_err(|_| "直连认证失败")?;
+        .map_err(|error| {
+            if let Some(core) = error.downcast_ref::<ubaa_core::facade::UbaaError>() {
+                eprintln!("认证状态码 {:?}", core.code);
+            }
+            "直连认证失败"
+        })?;
     asset.bhpan.share_id = publish(&client, &state, apk, &asset).await?;
     drop(client);
     // 使用与客户端相同的无状态下载器，验证公开权限、目录解析、整包字节数和 SHA-256。
