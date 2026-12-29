@@ -49,8 +49,7 @@ class AppServiceSettings extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            telemetryTile,
-            const Divider(height: 1),
+            if (_view.available) ...[telemetryTile, const Divider(height: 1)],
             SwitchListTile(
               key: const ValueKey('settings-auto-prefetch-update'),
               secondary: const Icon(Icons.system_update_alt_outlined),

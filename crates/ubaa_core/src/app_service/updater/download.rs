@@ -60,13 +60,82 @@ impl AppService {
         asset: &UpdateAsset,
         target_dir: &Path,
         source: Source,
+        cancel: watch::Receiver<bool>,
+        on_event: impl FnMut(Event) + Send,
+        origins: Origins<'_>,
+    ) -> Result<PathBuf, Error> {
+        if self.config.premium_version.is_some() {
+            if self.selected_premium()? != *asset || source == Source::MirrorOnly {
+                return Err(Error::ManifestVersionMismatch);
+            }
+            return asset.download_premium(target_dir, cancel, on_event).await;
+        }
+        if self.update_config()?.channel != super::Channel::Github || asset.mirror_url.is_empty() {
+            return Err(Error::Unavailable);
+        }
+        asset
+            .download_with(target_dir, source, cancel, on_event, origins)
+            .await
+    }
+}
+
+impl UpdateAsset {
+    /// 按同一份发布信息核对完整文件的大小和摘要。
+    ///
+    /// # Errors
+    /// 本地文件不可读时失败。
+    pub async fn verify_file(&self, path: &Path) -> Result<bool, Error> {
+        verify(path, self).await
+    }
+
+    /// 通过公开分享回读 Premium APK。发布验收和 Android 共用此路径，不启用普通版镜像。
+    ///
+    /// # Errors
+    /// 非 Premium 包、下载失败、内容不一致或取消时拒绝交付。
+    pub async fn download_premium(
+        &self,
+        target_dir: &Path,
+        cancel: watch::Receiver<bool>,
+        on_event: impl FnMut(Event) + Send,
+    ) -> Result<PathBuf, Error> {
+        let suffix = self
+            .name
+            .strip_prefix("UBAA-Premium-")
+            .and_then(|s| s.strip_suffix("-arm64-v8a.apk"))
+            .ok_or(Error::AssetNotFound)?;
+        if *self
+            != Self::premium(
+                &format!("v{suffix}"),
+                &self.build,
+                &self.bhpan.share_id,
+                self.size_bytes,
+                &self.sha256,
+            )?
+        {
+            return Err(Error::ManifestUnavailable);
+        }
+        self.download_with(
+            target_dir,
+            Source::BhpanOnly,
+            cancel,
+            on_event,
+            Origins {
+                bhpan: ORIGIN,
+                mirror: MIRROR,
+            },
+        )
+        .await
+    }
+
+    async fn download_with(
+        &self,
+        target_dir: &Path,
+        source: Source,
         mut cancel: watch::Receiver<bool>,
         mut on_event: impl FnMut(Event) + Send,
         origins: Origins<'_>,
     ) -> Result<PathBuf, Error> {
-        if self.update_config()?.channel != super::Channel::Github {
-            return Err(Error::Unavailable);
-        }
+        let asset = self;
         let path = target_path(asset, target_dir, origins)?;
         let part = tokio::select! {
             biased;
@@ -93,13 +162,14 @@ fn target_path(asset: &UpdateAsset, dir: &Path, origins: Origins<'_>) -> Result<
     if !valid_release(&asset.version, &asset.build, &asset.bhpan)
         || !valid_digest(&asset.sha256)
         || asset.size_bytes == 0
-        || !valid_mirror(
-            origins.mirror,
-            &asset.version,
-            &asset.build,
-            &asset.name,
-            &asset.mirror_url,
-        )
+        || (!asset.mirror_url.is_empty()
+            && !valid_mirror(
+                origins.mirror,
+                &asset.version,
+                &asset.build,
+                &asset.name,
+                &asset.mirror_url,
+            ))
     {
         return Err(Error::ManifestUnavailable);
     }

@@ -122,7 +122,13 @@ Future<AppServiceOpenResult> openConfiguredAppServiceDetailed({
   bool pendingHostPrivacy = false,
   Duration budget = const Duration(seconds: 2),
 }) async {
-  if (_serviceUrl.isEmpty || _channel.isEmpty || budget <= Duration.zero) {
+  final premium =
+      premiumUpdates &&
+      io.Platform.isAndroid &&
+      release &&
+      surface == Surface.gui;
+  if ((!premium && (_serviceUrl.isEmpty || _channel.isEmpty)) ||
+      budget <= Duration.zero) {
     return (service: null, status: AppServiceOpenStatus.unconfigured);
   }
   final platform = switch (io.Platform.operatingSystem) {
@@ -151,8 +157,8 @@ Future<AppServiceOpenResult> openConfiguredAppServiceDetailed({
     final service =
         await BridgeAppService.open(
               configDir: configDirectory,
-              serviceUrl: _serviceUrl,
-              channel: _channel,
+              serviceUrl: premium ? null : _serviceUrl,
+              channel: premium ? 'premium' : _channel,
               appVersion: version,
               platform: platform,
               release: release,

@@ -80,6 +80,9 @@ impl AppService {
     /// # Errors
     /// 读取安装级存储失败时返回错误。
     pub fn bootstrap_view(&self) -> AppServiceResult<AppBootstrapView> {
+        if self.config.premium_version.is_some() {
+            return Ok(self.premium_view());
+        }
         self.store.read(|tx| self.bootstrap_view_in(tx))
     }
 
@@ -203,6 +206,12 @@ impl AppService {
     /// # Errors
     /// 安装级存储或应用服务专用传输不可用时返回错误。
     pub async fn refresh_bootstrap(&self, force: bool) -> AppServiceResult<AppBootstrapView> {
+        if force && self.config.premium_version.is_some() {
+            return self
+                .check_premium()
+                .await
+                .map_err(|_| AppServiceError::TransportUnavailable);
+        }
         let Some(endpoint) = self.endpoint().filter(|_| self.surface == Surface::Gui) else {
             return self.bootstrap_view();
         };
@@ -228,6 +237,9 @@ impl AppService {
     /// # Errors
     /// 配置、同意、网络、响应或存储不可用时报告具体原因。
     pub async fn check_update_now(&self) -> Result<AppBootstrapView, AppUpdateCheckError> {
+        if self.config.premium_version.is_some() {
+            return self.check_premium().await;
+        }
         let endpoint = self.endpoint().ok_or(AppUpdateCheckError::Unavailable)?;
         let transport =
             AppServiceTransport::new(endpoint).map_err(|_| AppUpdateCheckError::Unavailable)?;

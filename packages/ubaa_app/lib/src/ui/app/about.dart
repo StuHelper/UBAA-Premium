@@ -286,7 +286,7 @@ class _AboutViewState extends State<AboutView> {
           child: Column(
             children: [
               _buildUpdateTile(context, updateControls),
-              if (updateControls != null) ...[
+              if (updateControls != null && !premiumUpdates) ...[
                 const Divider(height: 1, indent: 16),
                 ListTile(
                   key: const ValueKey('about-changelog'),

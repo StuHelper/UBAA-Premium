@@ -2,6 +2,7 @@
 
 mod bhpan;
 mod download;
+mod premium;
 
 use super::{
     AppService, AppUpdateStatus, Channel, Platform, Surface, config::AvailableConfig,
@@ -134,6 +135,12 @@ impl AppService {
     /// # Errors
     /// 未获同意、清单不可用、版本不一致或没有匹配架构时返回具体错误。
     pub async fn fetch_update_asset(&self, abis: &[String]) -> Result<Option<UpdateAsset>, Error> {
+        if self.config.premium_version.is_some() {
+            if !abis.iter().any(|abi| abi == "arm64-v8a") {
+                return Err(Error::AssetNotFound);
+            }
+            return self.selected_premium().map(Some);
+        }
         let base_url = self.endpoint().ok_or(Error::Unavailable)?;
         self.fetch_update_asset_with(abis, base_url, MIRROR).await
     }

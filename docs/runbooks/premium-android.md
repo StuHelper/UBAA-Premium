@@ -88,15 +88,26 @@ git switch premium-main &&
 
 发布说明按实际构建提交给出源码归档、构建说明、风险告知及许可链接。请保持源码在提供 APK 的整个期间可免费获取。自行分发调试包或修改版时，也要向接收者提供该构建对应的源码和适用法律声明。其他构建者可用自己的签名证书及不同包名安装，不能用新证书覆盖原签名版本。对应源码不包含项目的签名私钥、账号和本机配置。
 
-1. 打开 [UBAA Premium · 发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml)，点击 **Run workflow**，选择 `main`。默认发布，取消勾选时只保留签名构建产物。
+1. 打开 [UBAA Premium · 发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml)，点击 **Run workflow**，选择 `main`。默认发布到 GitHub 并分发到北航云盘。取消 `publish` 只生成签名产物，即使勾选了 `bhpan` 也不会登录云盘。取消 `bhpan` 则仅发布到 GitHub，客户端不会获得该版的自动更新信息。
 2. 成功后从 [最新 Release](https://github.com/StuHelper/UBAA-Premium/releases/latest) 下载以 `-arm64-v8a.apk` 结尾的安装包，仅适用于支持 64 位 ARM 应用的系统。试构建时从本次运行的 `UBAA-Premium-…` 产物下载，签名产物保留 14 天。`unsigned-apk-…` 是签名前的中间文件，不能直接安装。
-3. 更新时直接安装新版 Premium APK。工作流不上传商店、普通版下载页或云盘，也不注入普通版的更新服务配置，避免把两个版本的更新混在一起。
+3. 更新时直接安装新版 Premium APK。工作流不上传商店或普通版下载页，Premium 不使用普通版的应用服务。
 
 每个版本首次发布时沿用 [version.toml](../../version.toml) 的版本和构建号，例如 `2.4.0`、`2401`，对应标签 `v2.4.0`。同一版本再次发布时，应用版本保持不变，标签追加 `-r1`、`-r2`，构建号相应递增。同步到新版本后按新版本重新计算。
 
+## 北航云盘和应用内更新
+
+发布时使用专用个人库的 `UBAA-Premium/v<版本>/<构建号>/`。例如 `v2.4.2` 的签名包保存为 `UBAA-Premium/v2.4.2/2420/UBAA-Premium-2.4.2-arm64-v8a.apk`。修订版沿用版本目录，使用新构建号。**仅在此目录存放允许公开的正式包。持有链接的人可浏览和下载整个 UBAA-Premium 目录。**
+
+- 在 GitHub 的 `premium-bhpan` 环境中仅允许 `main` 分支部署。将专用账号和密码分别保存为 `PREMIUM_BHPAN_USERNAME` 与 `PREMIUM_BHPAN_PASSWORD`。只有上传步骤读取它们，签名、安装验证及更新说明作业均不读取。会话写入一次性目录，作业结束即清理。
+- 发布工具从正式 Release 下载指定附件，核对签名步骤输出的 SHA-256。逐级复用或创建唯一同名目录。已有同名文件必须回读匹配，内容不一致时停止。首次创建免密码的只读分享前检查目录内仅有本次发布文件。已有分享权限不符时停止，不修改权限。
+- 云盘上传成功后使用客户端相同的公开下载器重新解析分享并校验整包。通过后才在该 Release 说明中添加分享链接和构建号标记，保留风险提示和对应源码地址。
+- GitHub 托管环境需能直连学校并完成认证。遇到验证码、网络故障或结果未知时保留原 Release，先核对云盘的文件和分享状态。确认可以继续后，仅在原运行中重跑失败的作业。重新发起完整发布会分配新的修订号。
+
+从 2.4.2 起，正式 APK 在隐私同意后启动查更。GitHub 提供最新正式发布的标签、构建号、文件名、长度和摘要，北航云盘提供安装包。客户端只选更高构建号的 Premium 包，支持非计费网络预下载、手动重试和系统安装确认。旧版首次升级需先安装带有该功能的版本。
+
 ## 独立签名
 
-[工作流](../../.github/workflows/premium-apk.yml)把编译、签名、安装验证、发布分成四个阶段。只有签名作业使用限于 `main` 的 `premium-android` 环境。环境中保存专用 PKCS#12 文件的 Base64 值 `PREMIUM_ANDROID_KEYSTORE_BASE64` 和密码 `PREMIUM_ANDROID_STORE_PASSWORD`。密钥别名为 `ubaa-premium`。沿用 Premium 首版的独立证书和 APK Signature Scheme v2、v3。签名后校验[公开证书指纹和安装包内容](../../scripts/release/premium_apk.py)，防止误发原版或混入其他架构。
+[工作流](../../.github/workflows/premium-apk.yml)将编译、签名、安装验证、GitHub 发布、云盘归档和更新说明分开执行。只有签名作业使用限于 `main` 的 `premium-android` 环境。环境中保存专用 PKCS#12 文件的 Base64 值 `PREMIUM_ANDROID_KEYSTORE_BASE64` 和密码 `PREMIUM_ANDROID_STORE_PASSWORD`。密钥别名为 `ubaa-premium`。沿用 Premium 首版的独立证书和 APK Signature Scheme v2、v3。签名后校验[公开证书指纹和安装包内容](../../scripts/release/premium_apk.py)，防止误发原版或混入其他架构。
 
 发布前，工作流分别在 Android 11、16、17 的[临时模拟器](../../scripts/release/premium-install.sh)上验证签名包能首次安装。有上一版正式包时，还会从该版本覆盖升级并检查构建号与 ABI。安装验证不启动应用。
 

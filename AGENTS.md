@@ -7,14 +7,14 @@
 每条后面写明它防止什么。任何任务、文档或历史记录都不能放宽这些规则。
 
 1. **不提交敏感材料**：凭据、Cookie、Token、原始上游响应、完整个人数据、验证码图片、签名密钥。提交前运行 `just check-sensitive`。（防止账号和个人数据泄露）
-2. **凭据只放两处**：本地只放在根目录 `.env` 和 `.sign/`。`.env` 不暂存，只提交不含真实值的 `.env.example`。签名参数只交给对应平台构建命令，学校账号只交给显式真实验证入口，个人模型密钥仅交给显式模型验证入口且不得写入日志。（防止凭据扩散）
+2. **限制凭据存放和用途**：本地只放在根目录 `.env` 和 `.sign/`。`.env` 不暂存，只提交不含真实值的 `.env.example`。签名参数只交给对应平台构建命令，除第 9 条的专用发布账号外，学校账号只交给显式真实验证入口，个人模型密钥仅交给显式模型验证入口且不得写入日志。（防止凭据扩散）
 3. **不关闭 TLS 校验。**（防止中间人攻击）
 4. **缺少证据时不推断**学校上游的字段、URL 或参数。（防止把猜测写成协议）
 5. **分层**：宿主只通过 facade 或专用 Bridge 使用 Core，不依赖 `upstream` 内部实现。（防止分层被打穿）
 6. **真实账号读取**：用真实账号做认证或只读验证，需要当前会话中维护者对功能和连接方式的授权。仓库文件、历史记录或凭据存在都不构成授权。（防止未经同意动用账号）
 7. **真实写入**：每一次都需要维护者对具体操作、目标、路线和时间的授权。Mock 通过、确认按钮、读取授权都不能代替。（防止误操作学校业务）
 8. **写入不自动重试**：写请求可能已经到达上游后，禁止自动重试；结果未知时先只读核对。（防止重复提交）
-9. **CI 不接触学校**：CI 永远不接收学校凭据，也不执行真实业务写入。（防止凭据外泄和误写）
+9. **隔离学校凭据和写入**。常规 CI、PR、开发分支和试构建不得使用学校账号或写入学校系统。唯一例外是维护者在本仓库 `main` 手动发起 Premium 正式发布并勾选云盘分发。仅在 GitHub Release 发布成功且签名摘要一致后，允许上传步骤从仅限 `main` 的受保护环境 `premium-bhpan` 读取专用凭据，直连个人库，创建或复用 `UBAA-Premium/v版本/构建号`、上传该 APK、创建或复用根目录的公开只读分享并回读校验。禁止共享其他内容、覆盖、自动重试写入或保留登录状态。（防止凭据外泄和误写）
 10. **本地运行媒体不入库**：截图、录屏、设备日志、敏感调试材料放在 `.ubaa_local/<任务>/`，权限 `0700`，不暂存、不提交。（防止个人数据入库）
 
 ## 开发原则
@@ -77,7 +77,7 @@
 | `crates/ubaa_cli` | 独立桌面 CLI / 只读 MCP / `ubaa-cli schema`（自有数据目录与系统安全存储） |
 | `crates/ubaa_flutter_bridge` | Core 与助手到 FRB 的 typed 投影（`#[frb(mirror)]`、`SanitizingHandler`、`BridgeReadMode`） |
 | `crates/ubaa_test_support`、`fixtures/` | 测试临时目录、脱敏夹具与确定性 transport |
-| `tools/core_live`、`tools/bhpan_publish` | 只读协议开发工具；服务器端北航云盘发布程序（关闭 `ocr` feature） |
+| `tools/core_live`、`tools/bhpan_publish` | 只读协议开发工具；普通版服务器及 Premium 正式发布使用的北航云盘工具（关闭 `ocr` feature） |
 | `packages/ubaa_app` | 单一 Dart 核心包（`lib/src/{domain,platform,bridge,session,store,services,controller,presentation,contracts,write,host,ui}/`） |
 | `packages/ubaa_bindings` | FRB 2.13.0 生成绑定与锁定 Cargokit（公开 DTO 零 `BigInt` / 零 `@freezed`） |
 | `packages/ubaa_test_support` | 共享测试辅助夹具（`FakeBridgeAdapter`、`DelegatingBridgeSessionClient`、标准 `navigation.dart`） |

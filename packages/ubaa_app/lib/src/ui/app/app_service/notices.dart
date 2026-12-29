@@ -571,20 +571,25 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
             const SizedBox(height: 12),
           ],
           Text(
-            (notes == null || notes.isEmpty) ? '暂无更新说明。' : notes,
+            premiumUpdates
+                ? '安装包由北航云盘提供，校验通过后由 Android 确认安装。'
+                : (notes == null || notes.isEmpty)
+                ? '暂无更新说明。'
+                : notes,
             style: theme.textTheme.bodyMedium,
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: () =>
-                  unawaited(widget.controls.onOpenExternalUrl(_changelogUrl)),
-              icon: const Icon(Icons.open_in_new, size: 16),
-              label: const Text('查看完整更新日志'),
+          if (!premiumUpdates) const SizedBox(height: 8),
+          if (!premiumUpdates)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () =>
+                    unawaited(widget.controls.onOpenExternalUrl(_changelogUrl)),
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('查看完整更新日志'),
+              ),
             ),
-          ),
           if (state.downloadError case final error?) ...[
             const SizedBox(height: 8),
             Container(
@@ -608,19 +613,20 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
                   Wrap(
                     spacing: 8,
                     children: [
-                      if (state.canFallbackMirror)
+                      if (state.canFallbackMirror && !premiumUpdates)
                         TextButton(
                           onPressed: () => unawaited(
                             widget.controls.onStartDownload(useMirror: true),
                           ),
                           child: const Text('使用备用服务器下载'),
                         ),
-                      TextButton(
-                        onPressed: () => unawaited(
-                          widget.controls.onOpenExternalUrl(fallbackUrl),
+                      if (!premiumUpdates)
+                        TextButton(
+                          onPressed: () => unawaited(
+                            widget.controls.onOpenExternalUrl(fallbackUrl),
+                          ),
+                          child: const Text('浏览器手动下载'),
                         ),
-                        child: const Text('浏览器手动下载'),
-                      ),
                       if (_updateErrorDetailsAction(
                             context,
                             message: error,
@@ -826,7 +832,7 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
     required bool isRequired,
   }) {
     final fallbackUrl = state.update?.url ?? _downloadPageUrl;
-    final errorMessage = state.installError ?? '安装未能完成，请重试或前往官网手动下载。';
+    final errorMessage = state.installError ?? '安装未能完成，请重试。';
     final showDetails = _updateErrorDetailsAction(
       context,
       message: errorMessage,
@@ -861,11 +867,12 @@ class _UnifiedUpdateDialogState extends State<_UnifiedUpdateDialog> {
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () =>
-              unawaited(widget.controls.onOpenExternalUrl(fallbackUrl)),
-          child: const Text('手动下载'),
-        ),
+        if (!premiumUpdates)
+          TextButton(
+            onPressed: () =>
+                unawaited(widget.controls.onOpenExternalUrl(fallbackUrl)),
+            child: const Text('手动下载'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(isRequired ? '返回' : '关闭'),
