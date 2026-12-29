@@ -9,6 +9,11 @@ use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
 use url::Url;
 
+#[cfg(feature = "bhpan-publish")]
+mod local;
+#[cfg(feature = "bhpan-publish")]
+pub(crate) use local::login_local;
+
 const LOGIN: &str =
     "https://bhpan.buaa.edu.cn/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
 const CALLBACK: &str = "/anyshare/oauth2/login/callback";

@@ -1,8 +1,5 @@
 //! 只归档已发布的签名 APK。确认公开分享可下载且摘要一致后才对外通告。
-use super::{
-    BhpanItem, BhpanItemKind, BhpanTransfer, BhpanWriteIntent, ConnectionMode, SecretValue,
-    UbaaClient,
-};
+use super::{BhpanItem, BhpanItemKind, BhpanTransfer, BhpanWriteIntent, SecretValue, UbaaClient};
 use std::{collections::BTreeMap, env, fs, io::Write, path::Path};
 use ubaa_core::facade::{
     BhpanPermission, BhpanShare, BhpanShareSettings, app_service::UpdateAsset,
@@ -179,6 +176,62 @@ async fn publish(
     share_id(client, &root, asset).await
 }
 
+async fn connect() -> Result<(UbaaClient, std::path::PathBuf)> {
+    let state = env::var_os("UBAA_PUBLISH_STATE")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_dir())
+        .ok_or("需要隔离的运行目录")?;
+    let username = env::var("PREMIUM_BHPAN_USERNAME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .ok_or("未配置发布账号")?;
+    let password = env::var("PREMIUM_BHPAN_PASSWORD")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .ok_or("未配置发布密码")?;
+    let client = UbaaClient::open_bhpan_publisher(
+        &state.join("session"),
+        &username,
+        SecretValue::new(password),
+    )
+    .await
+    .map_err(|error| {
+        eprintln!("北航云盘独立登录或个人库校验失败，错误码 {:?}", error.code);
+        "未能建立云盘发布会话"
+    })?;
+    println!("已通过北航云盘独立账号认证并核对个人库");
+    Ok((client, state))
+}
+
+pub(super) async fn inspect() -> Result<()> {
+    let (client, _) = connect().await?;
+    let personal = client
+        .bhpan_personal_root()
+        .await
+        .map_err(|_| "个人库读取失败")?
+        .items
+        .into_iter()
+        .next()
+        .ok_or("缺少个人库")?;
+    let entries = client
+        .bhpan_list_complete(&personal.handle)
+        .await
+        .map_err(|_| "个人库列表读取失败")?;
+    let mut matched = entries.iter().filter(|item| item.name == ROOT);
+    match (matched.next(), matched.next()) {
+        (None, None) => println!("个人库可读，发布目录尚未创建"),
+        (Some(item), None) if item.kind == BhpanItemKind::Folder => {
+            client
+                .bhpan_list_complete(&item.handle)
+                .await
+                .map_err(|_| "发布目录不可读")?;
+            println!("个人库及发布目录可读");
+        }
+        _ => return Err("发布目录名称冲突"),
+    }
+    Ok(())
+}
+
 pub(super) async fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(2).collect();
     let [tag, build, file, digest] = args.as_slice() else {
@@ -198,25 +251,8 @@ pub(super) async fn run() -> Result<()> {
     if !asset.verify_file(apk).await.map_err(|_| "读取附件失败")? {
         return Err("附件内容与签名摘要不一致");
     }
-    let state = env::var_os("UBAA_PUBLISH_STATE")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_dir())
-        .ok_or("需要隔离的运行目录")?;
     let output = env::var_os("GITHUB_OUTPUT").ok_or("缺少作业输出位置")?;
-    let username = env::var("PREMIUM_BHPAN_USERNAME")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or("未配置发布账号")?;
-    let password = env::var("PREMIUM_BHPAN_PASSWORD")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .ok_or("未配置发布密码")?;
-    let client =
-        UbaaClient::open_with_route_pin(state.join("session"), Some(ConnectionMode::Direct))
-            .map_err(|_| "初始化失败")?;
-    super::login(&client, username, SecretValue::new(password))
-        .await
-        .map_err(|_| "直连认证失败")?;
+    let (client, state) = connect().await?;
     asset.bhpan.share_id = publish(&client, &state, apk, &asset).await?;
     drop(client);
     // 使用与客户端相同的无状态下载器，验证公开权限、目录解析、整包字节数和 SHA-256。

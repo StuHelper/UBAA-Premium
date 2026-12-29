@@ -49,7 +49,7 @@ HarmonyOS 使用独立 SDK 和 DevEco，步骤见 [OHOS 宿主说明](../../apps
 
 - Dart/Flutter 一律通过 `just dart`、`just flutter` 调用，OHOS 用 `just flutter-ohos`；不直接使用 PATH 中的 SDK。转发保留调用目录与自由参数。
 - 脚本通过 `scripts/lib/toolchain.py` 按白名单加载根目录 `.env`；已导出的同名环境变量优先。
-- 机密只交给需要它的入口：普通命令只读非机密键；签名参数只交给对应平台构建命令；测试账号只交给显式真实验证入口。部署密钥仅用于受保护部署作业。普通版云盘账号仅由服务器读取。Premium 的专用账号仅用于[正式发布的云盘上传步骤](../runbooks/premium-android.md#北航云盘和应用内更新)。
+- 机密只交给需要它的入口：普通命令只读非机密键；签名参数只交给对应平台构建命令；测试账号只交给显式真实验证入口。部署密钥仅用于受保护部署作业。普通版云盘账号仅由服务器读取。Premium 使用云盘独立账号，仅用于[受保护发布和经授权的本机只读检查](../runbooks/premium-android.md#北航云盘和应用内更新)。
 - Python 质量工具缺失时显式重跑 `just quality-tools-bootstrap`；普通检查不会隐式安装依赖。
 - 按需环境：文档站 `npm --prefix docs/site ci && npm --prefix docs/site run build`（或根目录 `npm ci && npm run docs:build`）；应用服务 `just app-service-check`（需 PostgreSQL 17 工具）；OHOS `rustup target add aarch64-unknown-linux-ohos && bash apps/ubaa_ohos/scripts/check-toolchain.sh`。
 - Cargokit Rust 版本在 `crates/ubaa_flutter_bridge/cargokit.yaml` 维护，与 `rust-toolchain.toml` 由 `just tool-version-check` 同步核对；`just cargokit-test` 运行其独立锁文件测试。Windows MSVC 目标已在 CMake 设置 `/utf-8`。
