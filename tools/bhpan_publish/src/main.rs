@@ -1,4 +1,4 @@
-//! 通过 Core facade 将已核对的发布目录上传到固定的公开发布分享。
+//! 通过 Core facade 分发普通版发布目录或 Premium 已公开的签名 APK。
 use serde::Deserialize;
 use std::{collections::BTreeMap, env, fs, path::Path};
 use ubaa_core::facade::{
@@ -8,6 +8,7 @@ use ubaa_core::facade::{
 
 use ubaa_core::facade::bhpan::BhpanTransfer;
 
+mod premium;
 mod state;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -38,9 +39,8 @@ async fn folder(
 ) -> Result<BhpanItem> {
     let key = format!("directory/{name}");
     let matches: Vec<_> = client
-        .bhpan_list(&parent.handle)
+        .bhpan_list_complete(&parent.handle)
         .await?
-        .items
         .into_iter()
         .filter(|item| item.name == name)
         .collect();
@@ -79,19 +79,15 @@ async fn folder(
             return Err(error.into());
         }
     }
-    client
-        .bhpan_list(&parent.handle)
-        .await?
-        .items
-        .into_iter()
-        .find(|item| item.name == name && item.kind == BhpanItemKind::Folder)
-        .ok_or_else(|| "创建后未读到发布目录".into())
+    let items = client.bhpan_list_complete(&parent.handle).await?;
+    let mut entries = items.into_iter().filter(|item| item.name == name);
+    match (entries.next(), entries.next()) {
+        (Some(item), None) if item.kind == BhpanItemKind::Folder => Ok(item),
+        _ => Err("创建后无法唯一确认发布目录".into()),
+    }
 }
-async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {
-    let username = env::var("UBAA_TEST_USERNAME").map_err(|_| "无法读取 UBAA_TEST_USERNAME")?;
-    let password = SecretValue::new(
-        env::var("UBAA_TEST_PASSWORD").map_err(|_| "无法读取 UBAA_TEST_PASSWORD")?,
-    );
+
+async fn login(client: &UbaaClient, username: String, password: SecretValue) -> Result<()> {
     let login = client.interactive_login_cancellation().begin(&username)?;
     println!("准备 Direct 登录");
     client.prepare_quiet_login_for(&login).await?;
@@ -100,6 +96,18 @@ async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {
         .await?;
     println!("进入云盘认证");
     client.bhpan_login().await?;
+    Ok(())
+}
+
+async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {
+    login(
+        client,
+        env::var("UBAA_TEST_USERNAME").map_err(|_| "无法读取 UBAA_TEST_USERNAME")?,
+        SecretValue::new(
+            env::var("UBAA_TEST_PASSWORD").map_err(|_| "无法读取 UBAA_TEST_PASSWORD")?,
+        ),
+    )
+    .await?;
     let target = env::var("UBAA_BHPAN_TARGET").map_err(|_| "无法读取 UBAA_BHPAN_TARGET")?;
     println!("读取个人授权目录");
     let roots = client.bhpan_roots(BhpanRootKind::All).await?;
@@ -269,6 +277,14 @@ fn 发布失败保留本地原因和公开诊断() {
 
 #[tokio::main]
 async fn main() {
+    if env::args().nth(1).as_deref() == Some("--premium-apk") {
+        // 托管 Runner 的日志对外可见，不回显账号、临时授权、远端对象名或认证响应。
+        if let Err(stage) = premium::run().await {
+            eprintln!("Premium 云盘分发未完成：{stage}。请先核对个人云盘，再决定是否重跑该作业。");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(error) = run().await {
         eprintln!("云盘发布失败：{}", failure_message(error.as_ref()));
         std::process::exit(1);

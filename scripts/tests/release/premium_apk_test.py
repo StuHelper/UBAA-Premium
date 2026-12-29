@@ -74,7 +74,7 @@ class PremiumReleaseTest(unittest.TestCase):
         workflow = apk_workflow()
         self.assertEqual(list(workflow['on']), ['workflow_dispatch'])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
-        self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'install', 'publish'})
+        self.assertEqual(set(workflow['jobs']), {'build', 'sign', 'install', 'publish', 'bhpan', 'announce'})
         install = workflow['jobs']['install']
         build, sign, publish = (workflow['jobs'][name] for name in ('build', 'sign', 'publish'))
         self.assertEqual(build['if'], "github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main'")
@@ -97,6 +97,9 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertCountEqual(bindings, [
             ('sign', 'sign', key, '${{ secrets.' + key + ' }}')
             for key in ('PREMIUM_ANDROID_KEYSTORE_BASE64', 'PREMIUM_ANDROID_STORE_PASSWORD')
+        ] + [
+            ('bhpan', 'upload', key, '${{ secrets.' + key + ' }}')
+            for key in ('PREMIUM_BHPAN_USERNAME', 'PREMIUM_BHPAN_PASSWORD')
         ])
         self.assertEqual(install['needs'], 'sign')
         self.assertEqual(install.get('strategy', {}).get('matrix', {}).get('api'), ['30', '36', '37.0'])
@@ -150,6 +153,81 @@ class PremiumReleaseTest(unittest.TestCase):
             self.assertNotEqual(corrupt.returncode, 0)
             self.assertFalse(calls.exists())
 
+    def test_云盘只接收已发布且与签名摘要一致的单一附件(self):
+        jobs = apk_workflow()['jobs']
+        job = jobs['bhpan']
+        self.assertEqual(job['environment'], 'premium-bhpan')
+        self.assertEqual(job['permissions'], {'contents': 'read'})
+        self.assertEqual(set(job['needs']), {'sign', 'publish'})
+        self.assertEqual(job['if'], jobs['build']['if'] + ' && inputs.publish && inputs.bhpan')
+        self.assertEqual(set(jobs['announce']['needs']), {'sign', 'bhpan'})
+        self.assertNotIn('environment', jobs['announce'])
+        self.assertEqual(job['env']['SHA256'], '${{ needs.sign.outputs.sha256 }}')
+        steps = {step.get('id'): step.get('run') for step in job['steps']}
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / 'UBAA-Premium-2.4.2-arm64-v8a.apk'
+            env = {'PATH': '/usr/bin:/bin', 'TAG': 'v2.4.2', 'APK': apk.name, 'BUILD': '2420',
+                   'GITHUB_REPOSITORY': 'StuHelper/UBAA-Premium', 'RUNNER_TEMP': folder,
+                   'SHA256': hashlib.sha256(b'abc').hexdigest(), 'PUBLISHED': 'v2.4.2', 'DATA': 'abc'}
+            fake = """gh() {
+                case "$2" in
+                    view) echo "$PUBLISHED" ;;
+                    download) printf %s "$DATA" > "${!#}" ;;
+                    *) exit 2 ;;
+                esac
+            }
+            """
+
+            def run(step, **changes):
+                return subprocess.run(['bash', '-eo', 'pipefail', '-c', fake + steps[step]], cwd=folder,
+                                      env=env | changes, capture_output=True, timeout=5)
+
+            self.assertNotEqual(run('published', PUBLISHED='').returncode, 0)
+            self.assertNotEqual(run('published', APK='other.apk').returncode, 0)
+            self.assertFalse(apk.exists())
+            self.assertNotEqual(run('published', DATA='xyz').returncode, 0)
+            self.assertEqual(run('published').returncode, 0)
+            uploader = Path(folder) / 'target/debug/bhpan-publish'
+            uploader.parent.mkdir(parents=True)
+            uploader.write_text('''#!/bin/bash
+set -eu
+[[ "$1" == --premium-apk && "$2" == "$TAG" && "$3" == "$BUILD" && "$4" == "$RUNNER_TEMP/$APK" && "$5" == "$SHA256" ]]
+[[ "$(stat -c %a "$UBAA_PUBLISH_STATE")" == 700 ]]
+touch "$UBAA_PUBLISH_STATE/session"
+exit 42
+''')
+            uploader.chmod(0o700)
+            self.assertEqual(run('upload').returncode, 42)
+            self.assertEqual(list(Path(folder).glob('premium-bhpan.*')), [])
+
+    def test_云盘确认后才补充更新标记且不丢失原有发布说明(self):
+        import json
+        script = apk_workflow()['jobs']['announce']['steps'][0]['run']
+        with tempfile.TemporaryDirectory() as folder:
+            env = {'PATH': '/usr/bin:/bin', 'TAG': 'v2.4.2', 'BUILD': '2420', 'SHARE': 'demo',
+                   'GITHUB_REPOSITORY': 'StuHelper/UBAA-Premium', 'SHA256': 'ab' * 32,
+                   'APK': 'UBAA-Premium-2.4.2-arm64-v8a.apk'}
+            data = {'tag_name': 'v2.4.2', 'draft': False, 'prerelease': False, 'body': '源码和许可',
+                    'assets': [{'name': env['APK'], 'digest': 'sha256:' + env['SHA256'], 'state': 'uploaded'}]}
+            fake = 'gh() { if [[ "$1" == api ]]; then cat input; else cp "${!#}" result; fi; }\n'
+
+            def announce():
+                (Path(folder) / 'input').write_text(json.dumps(data))
+                return subprocess.run(['bash', '-eo', 'pipefail', '-c', fake + script], cwd=folder, env=env,
+                                      capture_output=True, timeout=5)
+
+            result = Path(folder) / 'result'
+            self.assertEqual(announce().returncode, 0)
+            self.assertIn('源码和许可', result.read_text())
+            self.assertIn('<!-- premium-bhpan-v1:2420:demo -->', result.read_text())
+            data['body'] = result.read_text()
+            result.unlink()
+            self.assertEqual(announce().returncode, 0)
+            self.assertFalse(result.exists())
+            data['assets'][0]['digest'] = 'sha256:' + 'cd' * 32
+            self.assertNotEqual(announce().returncode, 0)
+            self.assertFalse(result.exists())
+
     def test_首发完全对齐上游版本和构建号(self):
         from scripts.release.premium_apk import release_info
         config = {'version': '2.4.0', 'build_number': 2401}
@@ -184,6 +262,7 @@ class PremiumReleaseTest(unittest.TestCase):
         self.assertNotIn('--no-pub', args[0])
         for key in ('UBAA_APP_SERVICE_URL', 'UBAA_DISTRIBUTION_CHANNEL'):
             self.assertFalse(any(key in arg for arg in args[0]))
+        self.assertIn('--dart-define=UBAA_PREMIUM_UPDATES=true', args[0])
         self.assertIn('--build-number=2300', args[0])
         self.assertIn('--target-platform=android-arm64', args[0])
         self.assertEqual(options['env']['ANDROID_ABI'], 'arm64-v8a')

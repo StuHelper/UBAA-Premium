@@ -100,7 +100,7 @@ final class AppUpdateController extends ChangeNotifier {
   String? _ready;
   String? get readyFilePath => _ready;
   bool _fallback = false;
-  bool get canFallbackMirror => _fallback;
+  bool get canFallbackMirror => _fallback && _asset?.hasMirror == true;
   String? _downloadError;
   String? get downloadError => _downloadError;
   String? _checkError;

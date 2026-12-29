@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 30,
+  version: 31,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -389,6 +389,18 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
+          '同意本政策后，Premium 正式版会在启动时向 GitHub 请求本仓库最新正式版的公开信息。应用在本机比较版本和构建号，不向 GitHub 发送您的学号、安装标识或当前版本。发现新版时，默认在非计费网络、电量和可用空间允许时预下载，也可手动下载。您可以在设置中关闭“Wi-Fi 下自动准备更新”。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
+          '下载时，应用向北航云盘请求公开分享中的安装包。临时分享授权只用于本次下载，不使用您的学校账号或登录会话。GitHub 和北航云盘可在网络连接中看到您的 IP 地址和请求的资源。下载文件和断点保存在应用缓存中，可通过清除缓存删除。应用核对文件大小和 SHA-256，安装需要您在 Android 系统中确认。',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.paragraph,
+      level: 0,
+      text:
           '支持应用服务的版本仅在您同意本政策后请求更新信息和公告。请求只发送接口版本、应用版本、设备平台和分发渠道，不携带安装 ID、用户标识或学校 Cookie，也不计入产品改进统计。关闭统计不影响更新检查和公告。公告已读记录仅保存在本机。',
     ),
     PrivacyPolicyBlock(
@@ -540,6 +552,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
+    '补充 Premium 自动检查新版本、通过北航云盘下载和本机安装的说明。',
     '明确 Premium 维护方及自有新增内容的著作权归属。',
     '说明本机记录风险提示版本的用途，风险提示与隐私同意及支付授权分开处理。',
   ],

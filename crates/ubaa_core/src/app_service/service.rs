@@ -41,6 +41,7 @@ pub struct AppService {
     pub(super) config: AppServiceConfig,
     pub(super) surface: Surface,
     pub(super) telemetry_hard_closed: fn() -> bool,
+    pub(super) premium_asset: std::sync::Mutex<Option<super::UpdateAsset>>,
     host_privacy_accepted: AtomicBool,
     now: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
 }
@@ -65,6 +66,7 @@ impl AppService {
             config,
             surface,
             telemetry_hard_closed: config::telemetry_hard_closed,
+            premium_asset: std::sync::Mutex::default(),
             host_privacy_accepted: AtomicBool::new(true),
             now: Arc::new(Utc::now),
         })

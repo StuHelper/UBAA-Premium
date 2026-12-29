@@ -78,10 +78,10 @@ final class HostAppServiceSync {
   bool _privacyAccepted = false;
 
   bool get privacyAccepted => _privacyAccepted;
-  bool get appServiceAvailable => _appService != null;
+  bool get appServiceAvailable => !premiumUpdates && _appService != null;
 
   void startPeriodic() {
-    if (_appService == null) return;
+    if (premiumUpdates || _appService == null) return;
     _timer ??= Timer.periodic(_interval, (_) {
       if (_isBackgrounded()) return;
       unawaited(attempt(force: false));
@@ -93,7 +93,7 @@ final class HostAppServiceSync {
 
   Future<void> attempt({required bool force}) async {
     final service = _appService;
-    if (_isDisposed() || _busy || service == null) return;
+    if (premiumUpdates || _isDisposed() || _busy || service == null) return;
     _busy = true;
     try {
       await service.uploadAppService(force: force);

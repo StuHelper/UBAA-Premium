@@ -72,7 +72,7 @@ def build(info):
                        ANDROID_KEY_ALIAS='', ANDROID_KEY_PASSWORD='')
     subprocess.run([
         'just', 'flutter', 'build', 'apk', '--release',
-        '--target-platform=android-arm64',
+        '--target-platform=android-arm64', '--dart-define=UBAA_PREMIUM_UPDATES=true',
         '--build-name=' + info['version'], '--build-number=' + info['build'],
     ], cwd=APP, env=environment, check=True)
     if not UNSIGNED.is_file():
@@ -128,6 +128,7 @@ def sign(info):
         with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
             for key, value in info.items():
                 print(f'{key}={value}', file=output)
+            print(f'sha256={digest}', file=output)
     print(f"已验证 {artifact.name}，构建号 {info['build']}，SHA-256 {digest}")
 
 

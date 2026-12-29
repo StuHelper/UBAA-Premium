@@ -6,6 +6,10 @@ on:
         description: 发布到本仓库的 GitHub Releases（取消勾选仅生成签名 APK）
         type: boolean
         default: true
+      bhpan:
+        description: 正式发布后将 APK 上传到个人云盘 UBAA-Premium 并公开只读分享，启用应用内更新
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -58,6 +62,7 @@ jobs:
       tag: ${{ steps.sign.outputs.tag }}
       filename: ${{ steps.sign.outputs.filename }}
       build: ${{ steps.sign.outputs.build }}
+      sha256: ${{ steps.sign.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,3 +189,84 @@ jobs:
           gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "UBAA Premium $TAG" \
             --notes-file release-notes.md
+
+  bhpan:
+    needs: [sign, publish]
+    if: github.repository == 'StuHelper/UBAA-Premium' && github.ref == 'refs/heads/main' && inputs.publish && inputs.bhpan
+    runs-on: ubuntu-24.04
+    environment: premium-bhpan
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      share_id: ${{ steps.upload.outputs.share_id }}
+    env:
+      TAG: ${{ needs.sign.outputs.tag }}
+      APK: ${{ needs.sign.outputs.filename }}
+      BUILD: ${{ needs.sign.outputs.build }}
+      SHA256: ${{ needs.sign.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: 构建独立云盘发布工具
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: cargo build --locked -p ubaa-bhpan-publish
+      - name: 从正式发布重新下载并与签名摘要核对
+        id: published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-r[1-9][0-9]*)?$ ]]
+          [[ "$APK" == "UBAA-Premium-${TAG#v}-arm64-v8a.apk" && "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          published=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease \
+            --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName')
+          [[ "$published" == "$TAG" ]]
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$APK" --output "$RUNNER_TEMP/$APK"
+          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/$APK" | sha256sum --check -
+      - name: 归档签名 APK 并从只读分享回读校验
+        id: upload
+        shell: bash
+        env:
+          PREMIUM_BHPAN_USERNAME: ${{ secrets.PREMIUM_BHPAN_USERNAME }}
+          PREMIUM_BHPAN_PASSWORD: ${{ secrets.PREMIUM_BHPAN_PASSWORD }}
+        run: |
+          umask 077
+          UBAA_PUBLISH_STATE=$(mktemp -d "$RUNNER_TEMP/premium-bhpan.XXXXXXXX")
+          export UBAA_PUBLISH_STATE
+          trap 'rm -rf -- "$UBAA_PUBLISH_STATE"' EXIT
+          target/debug/bhpan-publish --premium-apk "$TAG" "$BUILD" "$RUNNER_TEMP/$APK" "$SHA256"
+
+  announce:
+    needs: [sign, bhpan]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: 将已验证的云盘来源写入当前 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.sign.outputs.tag }}
+          BUILD: ${{ needs.sign.outputs.build }}
+          SHA256: ${{ needs.sign.outputs.sha256 }}
+          APK: ${{ needs.sign.outputs.filename }}
+          SHARE: ${{ needs.bhpan.outputs.share_id }}
+        run: |
+          [[ "$BUILD" =~ ^[1-9][0-9]*$ && "$SHARE" =~ ^[A-Za-z0-9_-]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" --arg apk "$APK" --arg sha "sha256:$SHA256" \
+            '.tag_name == $tag and (.draft or .prerelease | not) and (.assets | length == 1) and
+             .assets[0].name == $apk and .assets[0].digest == $sha and .assets[0].state == "uploaded"' release.json
+          jq -r .body release.json > release-notes.md
+          marker="<!-- premium-bhpan-v1:$BUILD:$SHARE -->"
+          if grep -Fq '<!-- premium-bhpan-v1:' release-notes.md; then
+            grep -Fxq "$marker" release-notes.md
+            exit 0
+          fi
+          printf '\n[北航云盘下载](https://bhpan.buaa.edu.cn/link/%s)\n\n%s\n' "$SHARE" "$marker" >> release-notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md

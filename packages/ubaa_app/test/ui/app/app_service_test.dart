@@ -318,9 +318,18 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('当前版本已落后较多'), findsOneWidget);
-      await tester.tap(find.text('使用备用服务器下载'));
-      await tester.pump();
-      expect(harness.log, contains('download:mirror'));
+      if (premiumUpdates) {
+        expect(find.text('使用备用服务器下载'), findsNothing);
+        expect(find.text('浏览器手动下载'), findsNothing);
+        expect(find.text('查看完整更新日志'), findsNothing);
+        await tester.tap(find.text('重新下载'));
+        await tester.pump();
+        expect(harness.log, ['trigger']);
+      } else {
+        await tester.tap(find.text('使用备用服务器下载'));
+        await tester.pump();
+        expect(harness.log, contains('download:mirror'));
+      }
 
       harness.notifier.value = AppUpdateUiSnapshot(
         stage: AppUpdateUiStage.downloading,

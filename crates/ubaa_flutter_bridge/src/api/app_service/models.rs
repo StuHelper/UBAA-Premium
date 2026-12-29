@@ -35,6 +35,12 @@ impl BridgeAppServiceState {
     ) -> Self {
         let bootstrap = if matches!(value.consent, core::Consent::Agreed(_)) {
             bootstrap
+        } else if !value.available && bootstrap.update.is_some() {
+            // Premium 没有应用服务端点。Core 仅在宿主同意后提供公开更新，不启用统计和公告。
+            core::AppBootstrapView {
+                update: bootstrap.update,
+                announcements: vec![],
+            }
         } else {
             core::AppBootstrapView::default()
         };

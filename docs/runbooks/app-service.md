@@ -28,7 +28,7 @@
 
 [部署工作流](../../.github/workflows/worker.yml)在 main 的相关改动或手动触发时执行服务测试、构建应用和云盘发布工具，然后保存同一次运行的 artifact。部署作业通过 SSH 传递运行编号、源码提交和短期下载地址，服务器直接从 GitHub 下载，不经过代理，不使用 Actions 上传大文件。
 
-部署前再次核对 main 的最新提交。`app-service-production` 环境保存主部署密钥 `UBAA_DEPLOY_KEY` 与 `UBAA_DEPLOY_HOST_KEYS`。专用 `ubaa-deploy` 用户只能通过 sudo 运行 root 维护的固定部署入口 `/usr/local/lib/ubaa/deploy.py`，不能取得交互 Shell，应用部署过程也不从业务包内反向覆写该特权脚本。学校凭据不进入 GitHub Actions。
+部署前再次核对 main 的最新提交。`app-service-production` 环境保存主部署密钥 `UBAA_DEPLOY_KEY` 与 `UBAA_DEPLOY_HOST_KEYS`。专用 `ubaa-deploy` 用户只能通过 sudo 运行 root 维护的固定部署入口 `/usr/local/lib/ubaa/deploy.py`，不能取得交互 Shell，应用部署过程也不从业务包内反向覆写该特权脚本。普通版的学校凭据留在服务器。Premium 使用[独立的正式发布环境](premium-android.md#北航云盘和应用内更新)。
 
 服务器按顺序解包、安装生产依赖、以应用账号应用 PostgreSQL Schema、切换 `current`、重启应用并检查 `/healthz`。重启或健康检查失败时恢复原应用指针。数据库变更采用可被上一应用版本读取的方式；回退应用不会自动撤销数据库变更。`/etc/ubaa/service.env` 必须配置 `CONTENT_PATH=/var/lib/ubaa/content.json`，使服务始终读取线上持久化的渠道与公告文件而非应用包内默认文件；应用部署不改写已发布的 `/var/lib/ubaa/content.json`，只有服务器上尚未存在该文件时才用包内内容初始化。
 

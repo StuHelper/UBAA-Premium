@@ -4,7 +4,10 @@ use super::types::{Channel, Platform, valid_app_version};
 use url::{Host, Url};
 
 #[derive(Clone)]
-pub struct AppServiceConfig(Option<AvailableConfig>);
+pub struct AppServiceConfig {
+    service: Option<AvailableConfig>,
+    pub(super) premium_version: Option<String>,
+}
 
 #[derive(Clone)]
 pub(super) struct AvailableConfig {
@@ -24,7 +27,18 @@ impl AppServiceConfig {
         platform: Platform,
         release: bool,
     ) -> Self {
-        Self((|| {
+        let premium_version = version
+            .filter(|v| {
+                release
+                    && platform == Platform::Android
+                    && channel == Some("premium")
+                    && service_url.is_none_or(str::is_empty)
+                    && super::version::valid_release_version(v)
+                    && v.split_once('+')
+                        .is_some_and(|(_, n)| matches!(n.parse::<u32>(), Ok(1..=2_100_000_000)))
+            })
+            .map(str::to_owned);
+        let service = (|| {
             let url = Url::parse(service_url?).ok()?;
             let channel = Channel::parse(channel?)?;
             let version = version?.to_owned();
@@ -37,11 +51,15 @@ impl AppServiceConfig {
                 version,
                 platform,
             })
-        })())
+        })();
+        Self {
+            service,
+            premium_version,
+        }
     }
 
     pub(super) fn available(&self) -> Option<&AvailableConfig> {
-        self.0.as_ref()
+        self.service.as_ref()
     }
 }
 

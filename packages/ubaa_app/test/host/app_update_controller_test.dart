@@ -206,6 +206,44 @@ void main() {
       expect(diagnostics.issue(c.issueId!)?.event["stage"], "check");
     }
   });
+  test('Premium 启动预下载失败后仍能在应用内重试并安装，不提供普通版镜像', () async {
+    backend.pending = Completer<AppUpdateAsset?>()
+      ..complete(
+        const AppUpdateAsset(
+          version: '2.10.0',
+          build: '45',
+          name: 'UBAA-Premium-2.10.0-arm64-v8a.apk',
+          sizeBytes: 100,
+          sha256: 'abc',
+          hasBhpan: true,
+          hasMirror: false,
+        ),
+      );
+    final c = create();
+    await c.syncView(_view());
+    expect(backend.sources.single, AppUpdateDownloadSource.bhpanOnly);
+    const failed = AppUpdateDownloadEvent(
+      kind: AppUpdateDownloadEventKind.failed,
+      message: '北航云盘暂不可用',
+      canFallbackMirror: true,
+    );
+    backend.streams.single.add(failed);
+    await c.startDownload();
+    backend.streams.last.add(failed);
+    expect(c.canFallbackMirror, isFalse);
+    await c.triggerUpdateAction();
+    backend.streams.last.add(_ready);
+    expect(c.stage, AppUpdateStage.readyToInstall);
+    await c.triggerUpdateAction();
+    expect(
+      calls
+          .where((call) => call.method == 'installApk')
+          .single
+          .arguments['expectedVersionCode'],
+      45,
+    );
+    expect(opened, isEmpty);
+  });
   test('后台仅走云盘，校验后等待安装，重复同步不丢失文件', () async {
     final c = create();
     await c.syncView(_view());

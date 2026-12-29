@@ -222,7 +222,7 @@ final class HostAppServicePopups {
 
   AppUpdateControls? get updateControls {
     final updater = _updater;
-    if (!_view.available || updater == null) return null;
+    if ((!_view.available && !premiumUpdates) || updater == null) return null;
     return AppUpdateControls(
       listenable: updater,
       readState: () => _snapshotFrom(updater),
@@ -283,7 +283,7 @@ final class HostAppServicePopups {
       );
 
   AppServiceControls? get controls {
-    if (!_view.available) return null;
+    if (!_view.available && (!premiumUpdates || _updater == null)) return null;
     return AppServiceControls(
       view: _view,
       onTelemetryChanged: _setProductTelemetry,
@@ -292,7 +292,7 @@ final class HostAppServicePopups {
   }
 
   AppServiceNotices? get notices {
-    if (!_view.available) return null;
+    if (!_view.available && !premiumUpdates) return null;
     final update = _view.update;
     final banners = _activeAnnouncements(AppAnnouncementLevel.banner);
     final candidate = AppServiceNotices(

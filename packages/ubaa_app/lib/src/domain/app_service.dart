@@ -1,3 +1,6 @@
+/// 仅由 Premium 正式 APK 的构建命令启用。
+const premiumUpdates = bool.fromEnvironment('UBAA_PREMIUM_UPDATES');
+
 /// 当前安装的隐私政策选择。
 enum AppServiceConsent { unasked, agreed, reconsentRequired }
 
