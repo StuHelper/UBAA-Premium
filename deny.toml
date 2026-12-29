@@ -35,6 +35,18 @@ allow = [
   "Zlib",
 ]
 
+# 仅允许本工作区的八个包采用 AGPL，第三方依赖仍按上方清单审核。
+exceptions = [
+  { crate = "ubaa-ai", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa-bhpan-publish", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa-cli", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa-core", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa-core-live", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa-test-support", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa-tools", allow = ["AGPL-3.0-only"] },
+  { crate = "ubaa_flutter_bridge", allow = ["AGPL-3.0-only"] },
+]
+
 [licenses.private]
 ignore = false
 

@@ -12,6 +12,7 @@
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+// UBAA 已修改本文件以适配 HarmonyOS 宿主，来源与改动见仓库 THIRD_PARTY_NOTICES.md。
 import { StreamHandler, EventSink } from '@ohos/flutter_ohos/src/main/ets/plugin/common/EventChannel';
 import connection from '@ohos.net.connection';
 import { Connectivity } from './Connectivity';
