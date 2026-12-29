@@ -12,18 +12,6 @@
     "artifact": "apps/ubaa_flutter/build/windows/x64/runner/Debug"
   },
   {
-    "label": "macOS",
-    "os": "macos-26",
-    "platform": "macos",
-    "artifact": "apps/ubaa_flutter/build/macos/Build/Products/Debug/UBAA.app"
-  },
-  {
-    "label": "iOS simulator",
-    "os": "xcode-27",
-    "platform": "ios-simulator",
-    "artifact": "apps/ubaa_flutter/build/ios/iphonesimulator/Runner.app"
-  },
-  {
     "label": "Android APK (3 ABIs)",
     "os": "ubuntu-24.04",
     "platform": "android-apk",

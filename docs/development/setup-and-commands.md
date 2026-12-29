@@ -80,7 +80,7 @@ HarmonyOS 使用独立 SDK 和 DevEco，步骤见 [OHOS 宿主说明](../../apps
 
 ### HarmonyOS 的 GitHub 托管构建
 
-完整原生验收与 Release 在 GitHub Ubuntu 24.04 runner 由 `scripts/bootstrap/ohos.sh` 安装锁定 Flutter OHOS、DevEco CLI 26.0.0.821、API26 与 runner 预装 JDK 21；归档校验 `versions.env` 中的固定摘要。检查作业构建无签名 Debug HAP，Release 在 `release-production` 环境签名并构建商店 APP 包。
+Premium CI 不构建 HarmonyOS。本地仍可运行 `just ohos-check`。普通版 Release 在 GitHub Ubuntu 24.04 runner 上通过 `scripts/bootstrap/ohos.sh` 安装锁定的 Flutter OHOS、DevEco CLI 26.0.0.821 和 API26，使用预装的 JDK 21，并按 `versions.env` 校验归档摘要。签名和商店 APP 包构建在 `release-production` 环境中执行。
 
 ## 检查选择与完成条件
 
@@ -140,13 +140,13 @@ FRB 生成检查在 Bridge API、生成文件、生成配置或依赖锁变化�
 | [`dev.yml`](../../.github/workflows/dev.yml) | 推送 `dev`、目标为 `dev` 的 PR 或手动：按改动检查脚本、Rust、受影响 Flutter 包与应用服务 |
 | [`dev-nightly.yml`](../../.github/workflows/dev-nightly.yml) | 定时或手动固定 `dev` 候选，未通过时复用 `ci.yml` 执行完整验收 |
 | [`ci.yml`](../../.github/workflows/ci.yml) | `main` PR、手动、发布与夜间复用：完整 Rust/Flutter、FRB、依赖审计、应用服务、文档站与原生矩阵，`main-required` 汇总 |
-| [`flutter-platforms.yml`](../../.github/workflows/flutter-platforms.yml) | 构建 Linux/Windows/macOS/iOS simulator、Android 三架构 APK，macOS 原生与 FFI 集成，Linux 安全存储，OHOS 无签名 Debug HAP |
+| [`flutter-platforms.yml`](../../.github/workflows/flutter-platforms.yml) | 构建 Linux 和 Windows 桌面应用及三种架构的 Android APK，验证桌面命令入口和 Linux 安全存储 |
 | [`worker.yml`](../../.github/workflows/worker.yml) | PR 仅检查；`main` 在 `app-service-production` 环境部署 Node.js 应用与 PostgreSQL Schema |
 | [`app-content.yml`](../../.github/workflows/app-content.yml) | `dev` 渠道/公告改动：校验后在 `docs-production` 替换线上渠道和公告 |
 | [`docs.yml`](../../.github/workflows/docs.yml) | `dev` 文档站改动构建并部署至自有服务器 + Cloudflare CDN；PR 仅构建 |
 | [`release.yml`](../../.github/workflows/release.yml) | `main` 手动：固定候选、复用完整验收、构建正式包、上传草稿/服务器/云盘与商店；另有 `release-distribute.yml` 与 `release-published.yml` |
 
-第三方 Action 使用完整 SHA 锁定；`main` 完整验收无路径过滤；Rust 静态检查/测试覆盖 Linux、Windows、macOS；文档站本地检查为 `npm run docs:build`。
+Premium 的开发检查、完整验收和手动原生构建均不运行 macOS、iOS 或 HarmonyOS 作业。完整验收在 Linux 和 Windows 上运行 Rust 静态检查和测试。第三方 Action 使用完整 SHA 锁定。面向 `main` 的 PR 不按路径过滤。文档站本地检查为 `npm run docs:build`。
 
 ## 桌面命令构建
 

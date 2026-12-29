@@ -32,4 +32,3 @@ jobs:
     uses: StuHelper/UBAA-Premium/.github/workflows/ci.yml@dev
     with:
       checkout_ref: ${{ needs.prepare.outputs.sha }}
-      local_macos: false

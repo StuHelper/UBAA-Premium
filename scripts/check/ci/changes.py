@@ -28,7 +28,9 @@ CODEGEN_INPUTS = RUST_MANIFESTS | {
     'scripts/check/ci/plan.py', 'scripts/check/ci/changes.py', '.github/workflows/frb-codegen.yml',
 }
 MATRIX = json.loads(Path(__file__).with_name('native_matrix.json').read_text())
-NATIVE_DIRS = {row['platform']: row['platform'].split('-')[0] for row in MATRIX}
+CI_TARGETS = {row['platform'] for row in MATRIX}
+# 本地检查和源码归属仍覆盖全部宿主，CI 只构建矩阵中登记的平台。
+NATIVE_DIRS = {platform: platform.split('-')[0] for platform in CI_TARGETS | {'macos', 'ios-simulator'}}
 NATIVE_PARTS = {*NATIVE_DIRS.values(), 'ohos', 'native', 'cargokit'}
 CHANNEL_SOURCES = (*(HOST + platform + '/' for platform in NATIVE_DIRS.values()), 'apps/ubaa_ohos/ohos/')
 NATIVE_SOURCE_SUFFIXES = {'.kt', '.java', '.swift', '.m', '.mm', '.c', '.cc', '.cpp', '.h', '.hpp', '.ets'}
@@ -58,15 +60,16 @@ def ohos_plugin(path):
     return path.startswith('packages/') and path.split('/')[1].endswith('_ohos')
 
 
-def build_targets(paths):
+def build_targets(paths, *, local=False):
+    enabled = PLATFORM_INPUTS.keys() if local else CI_TARGETS
     if paths is None:
-        return sorted(PLATFORM_INPUTS)
+        return sorted(enabled)
     targets = set()
     for path in paths:
         if test_input(path) or path.endswith('.md'):
             continue
         if path.startswith(SHARED_NATIVE):
-            return sorted(PLATFORM_INPUTS)
+            return sorted(enabled)
         if path == 'scripts/build/command.py':
             targets.update(('linux', 'macos', 'windows'))
         elif ohos_plugin(path):
@@ -75,14 +78,14 @@ def build_targets(paths):
             targets.add('linux')
         else:
             targets.update(name for name, inputs in PLATFORM_INPUTS.items() if path.startswith(inputs))
-    return sorted(targets)
+    return sorted(targets & enabled)
 
 
 def unowned_platform_sources(root):
     return [source for source in handwritten_paths(root)
             if (parts := Path(source).parts)[0] in {'apps', 'packages'}
             and not test_input(source)
-            and len(parts) >= 4 and parts[2] in NATIVE_PARTS and not build_targets([source])]
+            and len(parts) >= 4 and parts[2] in NATIVE_PARTS and not build_targets([source], local=True)]
 
 
 def native_matrix(targets):
@@ -135,7 +138,7 @@ def select(paths, *, local=False):
         paths = [path for path in paths if not path.endswith('.md') or path.startswith('docs/')]
     packages = list(PACKAGES) if shared else flutter_packages(paths)
     cargokit = shared or any(path.startswith(CARGOKIT_INPUTS) for path in paths)
-    targets = build_targets(None if full else paths)
+    targets = build_targets(None if full else paths, local=local)
     crates = {name for name, folder in RUST_DIRS.items() if any(path.startswith(folder) for path in paths)}
     workspace = bool(RUST_INPUTS.intersection(paths)) or any(path.startswith(('.cargo/', 'fixtures/')) for path in paths)
     rust = shared or workspace or bool(crates) or any(path.startswith(('crates/', 'tools/')) for path in paths)
@@ -244,7 +247,7 @@ def main():
         return
     if sys.argv[1:] == ['native-matrix']:
         targets = json.loads(raw) if (raw := os.environ.get('BUILD_TARGETS')) else build_targets(None)
-        values = {'matrix': native_matrix(targets), 'ohos': 'ohos' in targets}
+        values = {'matrix': native_matrix(targets)}
         if not os.environ.get('GITHUB_OUTPUT'):
             return print(json.dumps(values['matrix'], separators=(',', ':')))
     else:

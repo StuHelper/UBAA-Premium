@@ -35,14 +35,10 @@ class SelectionTest(unittest.TestCase):
 
     def test_dev按构建输入选择目标和矩阵(self):
         cases = {
-            'scripts/build/command.py': ['linux', 'macos', 'windows'],
-            'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': ['ios-simulator'],
+            'scripts/build/command.py': ['linux', 'windows'],
             'packages/ubaa_bindings/android/build.gradle': ['android-apk'],
             'apps/ubaa_flutter/linux/CMakeLists.txt': ['linux'],
             'packages/ubaa_bindings/windows/CMakeLists.txt': ['windows'],
-            'apps/ubaa_flutter/macos/Runner/AppDelegate.swift': ['macos'],
-            'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': ['ohos'],
-            'scripts/build/ohos.sh': ['ohos'],
             'crates/ubaa_core/src/lib.rs': ['linux'],
             'crates/ubaa_flutter_bridge/src/api/client.rs': ['linux'],
             'packages/ubaa_app/lib/src/ui/app/shell.dart': ['linux'],
@@ -56,15 +52,31 @@ class SelectionTest(unittest.TestCase):
         for source, expected in cases.items():
             with self.subTest(source=source):
                 self.assertEqual(changes.select([source])['build_targets'], expected)
-        platforms = ['android-apk', 'ios-simulator', 'linux', 'macos', 'ohos', 'windows']
-        self.assertEqual(changes.build_targets(None), platforms)
+        platforms = ['android-apk', 'linux', 'windows']
+        self.assertEqual(changes.select(None)['build_targets'], platforms)
         for source in ('packages/ubaa_bindings/cargokit/build_pod.sh', '.github/workflows/flutter-platforms.yml',
                        '.github/actions/flutter/action.yml', '.github/actions/rust_cache/action.yml',
                        'scripts/build/flutter.sh'):
             self.assertEqual(changes.build_targets([source]), platforms, source)
         rows = changes.native_matrix(platforms)['include']
-        self.assertCountEqual([row['platform'] for row in rows], set(platforms) - {'ohos'})
+        self.assertCountEqual([row['platform'] for row in rows], platforms)
         self.assertEqual(changes.native_matrix(['android-apk'])['include'][0]['artifact_id'], 'android-apk')
+
+    def test_Premium禁用平台保留本地检查且不能通过显式矩阵重新启用(self):
+        cases = {
+            'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': 'ios-simulator',
+            'apps/ubaa_flutter/macos/Runner/AppDelegate.swift': 'macos',
+            'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': 'ohos',
+            'scripts/build/ohos.sh': 'ohos',
+        }
+        for source, platform in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(changes.select([source])['build_targets'], [])
+                self.assertEqual(changes.select([source], local=True)['build_targets'], [platform])
+        disabled = set(cases.values())
+        self.assertEqual(changes.native_matrix(disabled)['include'], [])
+        mixed = [*cases, 'packages/ubaa_bindings/android/build.gradle']
+        self.assertEqual(changes.select(mixed)['build_targets'], ['android-apk'])
 
     def test_文档和独立脚本不触发共享检查(self):
         for source in ('scripts/README.md', 'scripts/live/example.sh', 'scripts/check/docs_links.py',
