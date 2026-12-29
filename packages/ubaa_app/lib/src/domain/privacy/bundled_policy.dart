@@ -2,7 +2,7 @@
 import 'policy.dart';
 
 const bundledPrivacyPolicy = PrivacyPolicyDocument(
-  version: 29,
+  version: 30,
   title: '隐私政策',
   blocks: <PrivacyPolicyBlock>[
     PrivacyPolicyBlock(
@@ -20,7 +20,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.paragraph,
       level: 0,
       text:
-          'UBAA Premium 是 UBAA 的 Android 增强版。两个版本均由 BUAASubnet 团队开发，登录状态和本机数据相互独立。',
+          'UBAA Premium 由 StuHelper 基于 BUAASubnet 的 UBAA 开发和维护。Premium 自有新增内容的著作权归 StuHelper 所有。两个版本的登录状态和本机数据相互独立。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.paragraph,
@@ -104,6 +104,11 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
       kind: PrivacyPolicyBlockKind.heading,
       level: 2,
       text: '设备上的保存',
+    ),
+    PrivacyPolicyBlock(
+      kind: PrivacyPolicyBlockKind.bullet,
+      level: 0,
+      text: '点击“我已知悉”后，应用只在本机保存已知悉的风险声明版本号，用于避免重复提醒。此操作不代表隐私同意或支付授权。',
     ),
     PrivacyPolicyBlock(
       kind: PrivacyPolicyBlockKind.bullet,
@@ -535,8 +540,7 @@ const bundledPrivacyPolicy = PrivacyPolicyDocument(
     ),
   ],
   changes: <String>[
-    '说明校园卡付款码、交易流水和充值使用的信息、航财通直连方式及本机保存的设置。',
-    '说明 Android 校园卡生物验证的范围。指纹和人脸由系统验证，应用只接收验证结果。',
-    '校园卡功能未新增支付统计或校园助手权限。',
+    '明确 Premium 维护方及自有新增内容的著作权归属。',
+    '说明本机记录风险提示版本的用途，风险提示与隐私同意及支付授权分开处理。',
   ],
 );

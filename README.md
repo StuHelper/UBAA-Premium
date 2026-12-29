@@ -4,13 +4,25 @@
 
 # UBAA Premium
 
+**下载前请注意**　这是非官方第三方工具，会操作真实账号及资金。付款码可用于消费，点击首页快捷充值可能直接扣款。页面超时不代表付款失败，请先核对账单，避免重复付款。软件按现状提供，依法不得免除的责任不受影响。
+
+[用户协议与风险承担声明](packages/ubaa_app/assets/legal/user-agreement.md) · [隐私政策](docs/site/tech/privacy-policy.md) · [许可与对应源码](#许可与对应源码)
+
 [**下载 Android 增强版**](https://github.com/StuHelper/UBAA-Premium/releases/latest) · [发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml) · [同步和签名说明](docs/runbooks/premium-android.md)
 
-本仓库只在 GitHub 发布适用于 `arm64-v8a` 的 Android 增强版。黑金图标的增强版可与普通版同时安装，登录和本地数据各自独立。
+UBAA Premium 适用于采用 `arm64-v8a` 架构的 Android 设备。黑金图标的增强版可与普通版同时安装，两者的登录状态和本地数据相互独立。
 
 </div>
 
 ---
+
+## 许可与对应源码
+
+**Copyright © 2026 StuHelper**（Premium 自有新增内容）
+
+UBAA Premium 为 UBAA 的修改版。自 2026 年 12 月 30 日引入本声明的提交起，Premium 整体以 [GNU AGPL 第 3 版](LICENSE)（`AGPL-3.0-only`）分发。你可以按许可证运行、复制、修改和再分发。软件不提供超出法律要求或明确书面承诺的担保。请同时阅读[第 7 条补充责任条款](LICENSE-ADDITIONAL.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。上游及此前已按 MIT 分发的材料保留[原许可](docs/licenses/ubaa-upstream-MIT.txt)。
+
+每个 [Premium Release](https://github.com/StuHelper/UBAA-Premium/releases) 的源码归档对应其标签。调试包请按所在 Actions 运行的提交获取源码。检出该提交可获得项目源码、依赖锁文件、构建脚本及[构建和安装说明](docs/runbooks/premium-android.md)。再分发构建产物时需按 AGPL 第 6 条同时提供或指明对应源码。修改本程序并让用户通过网络与修改版交互时，请按第 13 条向这些用户显著提供免费取得该版本对应源码的途径。
 
 ## 上游项目 [BUAASubnet/UBAA](https://github.com/BUAASubnet/UBAA)
 
@@ -23,7 +35,7 @@
 [![最新版本](https://img.shields.io/github/v/release/BUAASubnet/UBAA?include_prereleases&label=%E7%89%88%E6%9C%AC&color=2f7cf6)](https://github.com/BUAASubnet/UBAA/releases)
 [![下载量](https://img.shields.io/github/downloads/BUAASubnet/UBAA/total?label=%E4%B8%8B%E8%BD%BD&color=2fb67c)](https://github.com/BUAASubnet/UBAA/releases)
 [![Stars](https://img.shields.io/github/stars/BUAASubnet/UBAA?style=flat&logo=github&label=Stars)](https://github.com/BUAASubnet/UBAA/stargazers)
-[![许可证](https://img.shields.io/github/license/BUAASubnet/UBAA?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](LICENSE)
+[![许可证](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 ![Rust](https://img.shields.io/badge/Rust-1.100.1-orange.svg?style=flat&logo=rust)
 ![Flutter](https://img.shields.io/badge/Flutter-3.50.1-blue.svg?style=flat&logo=flutter)
@@ -134,4 +146,4 @@ UBAA 参考或使用了以下开源项目，感谢它们的作者：
 - **维护校园系统秩序**：本应用仅在用户主动操作时发起常规访问，不提供批量爬取、高频刷接口等可能影响校内服务稳定性的功能。请在遵守法律法规及校规校纪的前提下合规使用。
 - **开源透明与配合整改**：本项目代码完全开源、公开可审计。如学校相关部门或老师对本项目的功能有任何异议或整改建议，欢迎随时联系维护者，我们将第一时间配合调整或下线相关功能。
 
-本项目基于 [MIT 许可证](LICENSE) 开源。
+上游 UBAA 的 [MIT 许可声明](docs/licenses/ubaa-upstream-MIT.txt)依原文保留。Premium 适用本页的[许可与对应源码](#许可与对应源码)说明。

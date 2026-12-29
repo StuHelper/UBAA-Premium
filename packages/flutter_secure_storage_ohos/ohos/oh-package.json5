@@ -1,3 +1,4 @@
+// UBAA 已修改本文件以适配 HarmonyOS 宿主，来源与改动见仓库 THIRD_PARTY_NOTICES.md。
 {
   "name": "flutter_secure_storage_ohos",
   "version": "1.2.2",

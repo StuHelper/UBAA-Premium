@@ -79,10 +79,18 @@ def build(info):
         raise FileNotFoundError('未找到 Flutter 构建的 arm64-v8a APK')
 
 
+def verify_notices(archive):
+    for name in ('user-agreement.md', 'notices.txt'):
+        asset = Path('packages/ubaa_app/assets/legal') / name
+        if archive.read('assets/flutter_assets/' + asset.as_posix()) != (ROOT / asset).read_bytes():
+            raise ValueError(f'APK 随附的 {name} 与发布提交不一致')
+
+
 def verify_apk(apk, info, tools):
     subprocess.run(['bash', 'scripts/release/verify-flutter-artifact.sh', 'android-apk', apk, ABI],
                    cwd=ROOT, check=True)
     with zipfile.ZipFile(apk) as archive:
+        verify_notices(archive)
         for library in ('libapp.so', 'libflutter.so', 'libubaa_flutter_bridge.so'):
             archive.getinfo(f'lib/{ABI}/{library}')
     badging = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', apk], text=True)

@@ -17,7 +17,9 @@ Future<bool?> offerCampusCardBiometrics(
       icon: const Icon(Icons.fingerprint_rounded, size: 36),
       titleTextStyle: Theme.of(context).textTheme.titleLarge,
       title: const Text('开启校园卡生物验证？'),
-      content: const Text('充值和出示付款码前用指纹或人脸确认身份。可在「支付设置」中单独调整付款码验证。'),
+      content: const Text(
+        '付款码可用于真实消费，请勿截图或转发。开启后，充值和出示付款码前需要验证指纹或人脸。可在「支付设置」中单独调整付款码验证。',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),

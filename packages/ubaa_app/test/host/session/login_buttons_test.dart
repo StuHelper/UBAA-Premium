@@ -18,12 +18,12 @@ void main() {
     await tester.pumpWidget(_host(information, backend: backend.adapter));
     await tester.pumpAndSettle();
 
-    final link = find.text('开源项目: github.com/BUAASubnet/UBAA');
+    final link = find.text('开源项目: github.com/StuHelper/UBAA-Premium');
     await tester.ensureVisible(link);
     await tester.tap(link);
     await tester.pumpAndSettle();
 
-    expect(information.opened, <AppLink>[AppLink.project]);
+    expect(information.opened, <AppLink>[AppLink.premiumProject]);
     expect(backend.client.savedSession, isFalse);
     expect(find.byType(UbaaLoginView), findsOneWidget);
   });
@@ -141,7 +141,7 @@ void main() {
     await tester.pumpWidget(_host(information, backend: backend.adapter));
     await tester.pumpAndSettle();
     await _fillLogin(tester);
-    final link = find.text('开源项目: github.com/BUAASubnet/UBAA');
+    final link = find.text('开源项目: github.com/StuHelper/UBAA-Premium');
     await tester.ensureVisible(link);
     await tester.tap(link);
     await tester.pumpAndSettle();
@@ -150,7 +150,7 @@ void main() {
     expect(find.textContaining('合成系统错误'), findsNothing);
     await tester.tap(find.text('复制地址'));
     await tester.pumpAndSettle();
-    expect(copied, AppLink.project.url);
+    expect(copied, AppLink.premiumProject.url);
     expect(
       tester
           .widget<TextField>(find.widgetWithText(TextField, '学号'))
@@ -169,7 +169,10 @@ void main() {
     await tester.tap(link);
     await tester.pumpAndSettle();
 
-    expect(information.opened, <AppLink>[AppLink.project, AppLink.project]);
+    expect(information.opened, <AppLink>[
+      AppLink.premiumProject,
+      AppLink.premiumProject,
+    ]);
     expect(find.text('链接未能打开'), findsNothing);
     expect(backend.client.savedSession, isFalse);
     expect(find.byType(UbaaLoginView), findsOneWidget);
@@ -181,13 +184,13 @@ void main() {
     await tester.pumpWidget(_host(information, backend: backend.adapter));
     await tester.pumpAndSettle();
     await _fillLogin(tester);
-    final link = find.text('开源项目: github.com/BUAASubnet/UBAA');
+    final link = find.text('开源项目: github.com/StuHelper/UBAA-Premium');
     await tester.ensureVisible(link);
     await tester.tap(link);
     await tester.pump();
     await tester.tap(link);
     await tester.pump();
-    expect(information.opened, <AppLink>[AppLink.project]);
+    expect(information.opened, <AppLink>[AppLink.premiumProject]);
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
     information.pending!.complete(false);
@@ -211,7 +214,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('记住密码'));
     await tester.tap(find.text('自动登录'));
-    await tester.tap(find.text('开源项目: github.com/BUAASubnet/UBAA'));
+    await tester.tap(find.text('开源项目: github.com/StuHelper/UBAA-Premium'));
     await tester.pump();
 
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isFalse);

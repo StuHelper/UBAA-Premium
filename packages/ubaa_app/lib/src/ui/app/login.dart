@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/domain.dart';
+import 'premium_terms.dart' show uiShowPremiumTerms;
 import 'app_service/privacy.dart'
     show uiShowPrivacyAgreement, uiShowPrivacyPolicy;
 import '../theme.dart' show UbaaTheme;
@@ -151,13 +152,13 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
     setState(() => _openingProject = true);
     var opened = false;
     try {
-      opened = await widget.onOpenAppLink!(AppLink.project);
+      opened = await widget.onOpenAppLink!(AppLink.premiumProject);
     } on Object {
       opened = false;
     }
     if (!mounted) return;
     if (!opened && !widget.isLoading) {
-      await uiShowAppLinkFailure(context, AppLink.project);
+      await uiShowAppLinkFailure(context, AppLink.premiumProject);
     }
     if (mounted) setState(() => _openingProject = false);
   }
@@ -285,6 +286,10 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                               bundledPrivacyPolicy,
                             ),
                           ),
+                          TextButton(
+                            onPressed: () => uiShowPremiumTerms(context),
+                            child: const Text('用户协议与风险承担声明'),
+                          ),
                           if (widget.error case final error?) ...<Widget>[
                             const SizedBox(height: 16),
                             FriendlyErrorCard(
@@ -343,7 +348,7 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                                   vertical: 8,
                                 ),
                                 child: Text(
-                                  '开源项目: github.com/BUAASubnet/UBAA',
+                                  '开源项目: github.com/StuHelper/UBAA-Premium',
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         color: Theme.of(

@@ -263,7 +263,7 @@ class _CampusCardSettingsPageState extends State<CampusCardSettingsPage> {
                                 ? '仅北京校区的在线余额支持提醒'
                                 : widget.wallets.isEmpty
                                 ? '暂无可用钱包，请检查钱包绑定'
-                                : '余额不足时在首页显示充值按钮',
+                                : '低余额只提醒。点击首页充值按钮后不再确认金额，可能直接扣款。',
                           ),
                           value: _quick,
                           onChanged: _busy || (!configurable && !_quick)
@@ -285,11 +285,10 @@ class _CampusCardSettingsPageState extends State<CampusCardSettingsPage> {
                         ],
                       ],
                     ),
-                    if (_quick)
+                    if (_quick && _wallet != null)
                       _note(
-                        _verify && !_skip
-                            ? '首页充值验证后扣款。同类待付订单会先关闭。'
-                            : '点击首页充值按钮直接扣款。同类待付订单会先关闭。',
+                        '使用${campusCardWalletName(_wallet!)}充值 ¥${campusCardYuan(_value.rechargeCents)}。'
+                        '${_verify && !_skip ? "验证后扣款" : "点击即扣款"}，同类待付订单会先关闭。',
                       ),
                   ],
                 ],
