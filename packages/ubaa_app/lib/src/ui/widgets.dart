@@ -11,6 +11,8 @@ export 'app/app_service/privacy.dart'
 export 'app/app_service/settings.dart' show AppServiceControls;
 export 'app/app_service/update_controls.dart'
     show AppUpdateControls, AppUpdateUiSnapshot, AppUpdateUiStage;
+export 'app/premium_terms.dart'
+    show premiumTermsVersion, uiShowPremiumRiskNotice;
 export 'app/login.dart' show UbaaLoginView;
 export 'app/login_verification.dart' show UbaaCaptchaDialog;
 export 'app/shell.dart'

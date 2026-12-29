@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
@@ -111,10 +112,35 @@ final class HostAppServiceSync {
     }
   }
 
+  /// 风险告知只记本机版本。保存失败或选择下次提醒时，不阻断登录、也不推断同意。
+  Future<void> showRiskNoticeIfNeeded() async {
+    const key = 'flutter.ubaa.preferences.premium_risk_notice_version';
+    try {
+      if (await _preferences.read(key) == premiumTermsVersion) return;
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
+    }
+    if (_isDisposed()) return;
+    await WidgetsBinding.instance.endOfFrame;
+    final context = _navigatorKey.currentContext;
+    if (_isDisposed() || context == null || !context.mounted) return;
+    final acknowledged = await uiShowPremiumRiskNotice(context);
+    if (!acknowledged || _isDisposed()) return;
+    try {
+      await _preferences.write(key, premiumTermsVersion);
+    } on Object catch (error, stack) {
+      _recordFailure(error, stack);
+    }
+  }
+
   Future<void> initialize({
     required Future<bool> Function() shouldPromptAtStartup,
     required Future<void> Function({required bool privacyAccepted}) onReady,
   }) async {
+    if (Platform.isAndroid) {
+      await showRiskNoticeIfNeeded();
+      if (_isDisposed()) return;
+    }
     final version = bundledPrivacyPolicy.version.toString();
     String? accepted;
     try {

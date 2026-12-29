@@ -169,6 +169,18 @@ jobs:
           APK: ${{ needs.sign.outputs.filename }}
         run: |
           sha256sum --check "$APK.sha256"
+          source_url="https://github.com/$GITHUB_REPOSITORY"
+          cat > release-notes.md <<EOF
+          **下载前请注意**　本软件为非官方第三方工具。付款码可用于消费，点击快捷充值可能直接扣款。交易结果不明时请先核对账单，不要重复付款。
+
+          仅适用于 arm64-v8a 安卓设备，可与普通版共存。已安装 Premium 的用户可直接覆盖升级。
+
+          [用户协议与风险承担声明]($source_url/blob/$GITHUB_SHA/packages/ubaa_app/assets/legal/user-agreement.md) · [隐私政策]($source_url/blob/$GITHUB_SHA/docs/site/tech/privacy-policy.md)
+
+          本版按 [AGPL-3.0-only]($source_url/blob/$GITHUB_SHA/LICENSE) 分发，软件按现状提供。详见[补充责任条款]($source_url/blob/$GITHUB_SHA/LICENSE-ADDITIONAL.md)与[第三方声明]($source_url/blob/$GITHUB_SHA/THIRD_PARTY_NOTICES.md)。
+
+          [免费下载本 APK 对应的源码]($source_url/archive/$GITHUB_SHA.zip) · [构建和安装说明]($source_url/blob/$GITHUB_SHA/docs/runbooks/premium-android.md)
+          EOF
           gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "UBAA Premium $TAG" \
-            --notes "仅适用于 arm64-v8a 安卓设备，可与普通版共存。已安装 Premium 的用户可直接覆盖升级。"
+            --notes-file release-notes.md

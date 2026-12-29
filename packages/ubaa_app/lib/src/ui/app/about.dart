@@ -6,6 +6,7 @@ import '../common/app_links.dart' show uiShowAppLinkFailure;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
 import '../shared/loading.dart' show LoadingGlyph;
 import 'app_service/notices.dart' show uiShowUpdateDialog;
+import 'premium_terms.dart' show uiShowPremiumTerms;
 import 'app_service/privacy.dart' show uiShowPrivacyPolicy;
 import 'app_service/update_controls.dart';
 
@@ -330,6 +331,14 @@ class _AboutViewState extends State<AboutView> {
               ],
               const Divider(height: 1, indent: 16),
               ListTile(
+                leading: const Icon(Icons.balance_outlined),
+                title: const Text('用户协议与风险承担声明'),
+                subtitle: const Text('开源许可与第三方声明'),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () => uiShowPremiumTerms(context),
+              ),
+              const Divider(height: 1, indent: 16),
+              ListTile(
                 leading: const Icon(Icons.privacy_tip_outlined),
                 title: const Text('隐私政策'),
                 trailing: const Icon(Icons.chevron_right, size: 18),
@@ -342,7 +351,7 @@ class _AboutViewState extends State<AboutView> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
-            '本软件由学生开发者制作并维护，为第三方工具，与北京航空航天大学官方无任何利益关系',
+            '© 2026 StuHelper · Premium 自有新增内容\n本软件为非官方第三方工具，与北京航空航天大学无隶属或授权关系。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

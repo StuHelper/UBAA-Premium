@@ -84,6 +84,10 @@ git switch premium-main &&
 
 ## 发布 APK
 
+更新许可证或第三方声明后，执行 `python3 scripts/release/premium_notices.py`，将随包离线副本一并提交。通过“关于 → 用户协议与风险承担声明”可离线查阅项目许可及第三方声明。发布前核对原生依赖、模型、字体等材料的许可及对应源码是否齐备，另行补齐未包含在本仓库的分发义务。
+
+发布说明按实际构建提交给出源码归档、构建说明、风险告知及许可链接。请保持源码在提供 APK 的整个期间可免费获取。自行分发调试包或修改版时，也要向接收者提供该构建对应的源码和适用法律声明。其他构建者可用自己的签名证书及不同包名安装，不能用新证书覆盖原签名版本。对应源码不包含项目的签名私钥、账号和本机配置。
+
 1. 打开 [UBAA Premium · 发布 APK](https://github.com/StuHelper/UBAA-Premium/actions/workflows/premium-apk.yml)，点击 **Run workflow**，选择 `main`。默认发布，取消勾选时只保留签名构建产物。
 2. 成功后从 [最新 Release](https://github.com/StuHelper/UBAA-Premium/releases/latest) 下载以 `-arm64-v8a.apk` 结尾的安装包，仅适用于支持 64 位 ARM 应用的系统。试构建时从本次运行的 `UBAA-Premium-…` 产物下载，签名产物保留 14 天。`unsigned-apk-…` 是签名前的中间文件，不能直接安装。
 3. 更新时直接安装新版 Premium APK。工作流不上传商店、普通版下载页或云盘，也不注入普通版的更新服务配置，避免把两个版本的更新混在一起。

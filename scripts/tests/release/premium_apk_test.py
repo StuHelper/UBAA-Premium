@@ -1,5 +1,7 @@
 """Premium 的发包入口不能复用原版身份，也不能把上游同步变成一次发布。"""
 import hashlib
+import io
+import zipfile
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,25 @@ def apk_workflow():
 
 
 class PremiumReleaseTest(unittest.TestCase):
+    def test_离线许可副本随授权和第三方声明同步(self):
+        from scripts.release import premium_notices
+        self.assertEqual(premium_notices.OUTPUT.read_text(encoding='utf-8'), premium_notices.notices(),
+                         '请执行 python3 scripts/release/premium_notices.py 更新离线许可副本')
+
+    def test_签名包应附带发布提交的风险声明和许可全文(self):
+        from scripts.release.premium_apk import verify_notices
+        for changed in (None, 'user-agreement.md', 'notices.txt'):
+            with self.subTest(changed=changed), zipfile.ZipFile(io.BytesIO(), 'w') as archive:
+                for name in ('user-agreement.md', 'notices.txt'):
+                    path = Path('packages/ubaa_app/assets/legal') / name
+                    body = b'old' if changed == name else (ROOT / path).read_bytes()
+                    archive.writestr('assets/flutter_assets/' + path.as_posix(), body)
+                if changed:
+                    with self.assertRaises(ValueError):
+                        verify_notices(archive)
+                else:
+                    verify_notices(archive)
+
     def test_dev接收推送和目标为dev的PR并在本仓库执行夜间验收(self):
         workflows = ROOT / '.github/workflows'
         dev = yaml.load((workflows / 'dev.yml').read_text(), Loader=yaml.BaseLoader)
@@ -112,10 +133,16 @@ class PremiumReleaseTest(unittest.TestCase):
             self.assertEqual(args[:2], ['release', 'create'])
             self.assertIn(env['TAG'], args)
             attachments = {file.name for file in apk.parent.iterdir() if file != calls}
-            self.assertEqual([arg for arg in args if arg in attachments], [apk.name])
+            self.assertEqual([arg for i, arg in enumerate(args) if arg in attachments
+                              and args[i - 1] != '--notes-file'], [apk.name])
             self.assertEqual(args[args.index('--repo') + 1], env['GITHUB_REPOSITORY'])
             self.assertEqual(args[args.index('--target') + 1], env['GITHUB_SHA'])
             self.assertIn('--latest', args)
+            notes = (Path(folder) / args[args.index('--notes-file') + 1]).read_text()
+            root = f"https://github.com/{env['GITHUB_REPOSITORY']}"
+            self.assertIn(f"{root}/archive/{env['GITHUB_SHA']}.zip", notes)
+            self.assertIn(f"{root}/blob/{env['GITHUB_SHA']}/LICENSE", notes)
+            self.assertIn('直接扣款', notes)
             self.assertNotIn(digest, calls.read_text())
             calls.unlink()
             apk.write_bytes(b'a\x00c')

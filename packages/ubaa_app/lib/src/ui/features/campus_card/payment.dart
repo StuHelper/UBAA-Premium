@@ -285,7 +285,13 @@ class _CampusCardPaymentPaneState extends State<CampusCardPaymentPane> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
+                Text(
+                  '付款码可用于消费，请勿截图或转发。',
+                  style: secondary,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
