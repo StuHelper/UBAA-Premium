@@ -140,7 +140,7 @@ FRB 生成检查在 Bridge API、生成文件、生成配置或依赖锁变化�
 | [`dev.yml`](../../.github/workflows/dev.yml) | 推送 `dev`、目标为 `dev` 的 PR 或手动：按改动检查脚本、Rust、受影响 Flutter 包与应用服务 |
 | [`dev-nightly.yml`](../../.github/workflows/dev-nightly.yml) | 定时或手动固定 `dev` 候选，未通过时复用 `ci.yml` 执行完整验收 |
 | [`ci.yml`](../../.github/workflows/ci.yml) | `main` PR、手动、发布与夜间复用：完整 Rust/Flutter、FRB、依赖审计、应用服务、文档站与原生矩阵，`main-required` 汇总 |
-| [`flutter-platforms.yml`](../../.github/workflows/flutter-platforms.yml) | 构建 Linux 和 Windows 桌面应用及三种架构的 Android APK，验证桌面命令入口和 Linux 安全存储 |
+| [`flutter-platforms.yml`](../../.github/workflows/flutter-platforms.yml) | 构建 Linux 和 Windows 桌面应用，验证桌面命令入口和 Linux 安全存储。选中 Android 时，Premium 仅构建并校验 `arm64-v8a` 调试 APK，与正式包架构一致 |
 | [`worker.yml`](../../.github/workflows/worker.yml) | PR 仅检查；`main` 在 `app-service-production` 环境部署 Node.js 应用与 PostgreSQL Schema |
 | [`app-content.yml`](../../.github/workflows/app-content.yml) | `dev` 渠道/公告改动：校验后在 `docs-production` 替换线上渠道和公告 |
 | [`docs.yml`](../../.github/workflows/docs.yml) | `dev` 文档站改动构建并部署至自有服务器 + Cloudflare CDN；PR 仅构建 |

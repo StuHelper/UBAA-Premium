@@ -60,7 +60,17 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(changes.build_targets([source]), platforms, source)
         rows = changes.native_matrix(platforms)['include']
         self.assertCountEqual([row['platform'] for row in rows], platforms)
-        self.assertEqual(changes.native_matrix(['android-apk'])['include'][0]['artifact_id'], 'android-apk')
+
+    def test_Premium按需和完整构建均只生成一份ARM64调试包(self):
+        for paths in (['packages/ubaa_bindings/android/build.gradle'], None):
+            with self.subTest(paths=paths):
+                targets = changes.select(paths)['build_targets']
+                rows = changes.native_matrix(targets)['include']
+                android = [row for row in rows if row['platform'] == 'android-apk']
+                self.assertEqual(len(android), 1)
+                self.assertEqual(android[0]['android_abi'], 'arm64-v8a')
+                self.assertEqual(android[0]['android_target'], 'android-arm64')
+                self.assertEqual(android[0]['artifact_id'], 'android-apk-arm64-v8a')
 
     def test_Premium禁用平台保留本地检查且不能通过显式矩阵重新启用(self):
         cases = {

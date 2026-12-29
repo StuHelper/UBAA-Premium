@@ -77,13 +77,40 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: just flutter-build "platform=$PLATFORM" mode=debug
 
-      - name: 检查无签名产物结构
-        if: matrix.platform != 'android-apk'
+      - name: 构建 Android ARM64 调试包
+        if: matrix.platform == 'android-apk'
+        shell: bash
+        env:
+          ANDROID_ABI: ${{ matrix.android_abi }}
+          ANDROID_TARGET: ${{ matrix.android_target }}
+        run: |
+          set -euo pipefail
+          build_log=$(mktemp)
+          trap 'rm -f "$build_log"' EXIT
+          for attempt in 1 2 3; do
+            if just flutter-build platform=android-apk mode=debug 2>&1 | tee "$build_log"; then
+              break
+            else
+              build_result=("${PIPESTATUS[@]}")
+            fi
+            if (( build_result[0] == 0 )); then
+              exit "${build_result[1]}"
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Gradle threw an error while downloading artifacts from the network|could not resolve plugin artifact|status code 429([^[:alnum:]_]|$)' "$build_log"; then
+              exit "${build_result[0]}"
+            fi
+            delay=$((attempt * 60))
+            printf 'Gradle 依赖下载失败，%s 秒后重试（%s/3）\n' "$delay" "$attempt" >&2
+            sleep "$delay"
+          done
+
+      - name: 检查调试产物结构
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
           ARTIFACT: ${{ matrix.artifact }}
-        run: bash ./scripts/release/verify-flutter-artifact.sh "$PLATFORM" "$ARTIFACT"
+          ANDROID_ABI: ${{ matrix.android_abi }}
+        run: bash ./scripts/release/verify-flutter-artifact.sh "$PLATFORM" "$ARTIFACT" "$ANDROID_ABI"
 
       - name: 验证桌面命令入口
         if: matrix.platform != 'android-apk'
@@ -102,7 +129,6 @@ jobs:
         run: bash scripts/tests/linux-secure-storage.sh
 
       - name: 收集复核用构建产物
-        if: matrix.platform != 'android-apk'
         id: debug-artifact
         shell: bash
         env:
@@ -115,11 +141,10 @@ jobs:
           printf 'path=%s/%s\n' "$destination" "${SOURCE_ARTIFACT##*/}" >> "$GITHUB_OUTPUT"
 
       - name: 关联候选输入与实际产物
-        if: matrix.platform != 'android-apk'
         shell: bash
         env:
           BUILD_RECORD_OUT: ${{ runner.temp }}/ubaa-build-record
-          ARTIFACT: ${{ matrix.artifact }}
+          ARTIFACT: ${{ steps.debug-artifact.outputs.path }}
           PLATFORM: ${{ matrix.platform }}
         run: >-
           python3 scripts/release/build_record.py
@@ -127,7 +152,6 @@ jobs:
           --artifact "$ARTIFACT" --platform "$PLATFORM"
 
       - name: 保存构建输入与产物证据
-        if: matrix.platform != 'android-apk'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ubaa-${{ matrix.artifact_id || matrix.platform }}-build-record-${{ github.run_id }}
@@ -136,107 +160,9 @@ jobs:
           retention-days: 14
 
       - name: 保存可复核产物
-        if: matrix.platform != 'android-apk'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ubaa-${{ matrix.artifact_id || matrix.platform }}-debug-${{ github.run_id }}
           path: ${{ steps.debug-artifact.outputs.path }}
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 顺序构建、检查并记录 Android 三架构 APK
-        if: matrix.platform == 'android-apk'
-        shell: bash
-        run: |
-          set -euo pipefail
-          pairs=(
-            'arm64-v8a:android-arm64'
-            'armeabi-v7a:android-arm'
-            'x86_64:android-x64'
-          )
-          build_log=$(mktemp)
-          trap 'rm -f "$build_log"' EXIT
-          for pair in "${pairs[@]}"; do
-            abi=${pair%%:*}
-            target=${pair#*:}
-            printf '::group::Android %s (%s)\n' "$abi" "$target"
-            rm -rf apps/ubaa_flutter/build/ubaa_bindings/jniLibs
-            for attempt in 1 2 3; do
-              if ANDROID_ABI="$abi" ANDROID_TARGET="$target" just flutter-build platform=android-apk mode=debug 2>&1 | tee "$build_log"; then
-                break
-              else
-                build_result=("${PIPESTATUS[@]}")
-              fi
-              if (( build_result[0] == 0 )); then
-                exit "${build_result[1]}"
-              fi
-              if [[ "$attempt" == 3 ]] || ! grep -Eq 'Gradle threw an error while downloading artifacts from the network|could not resolve plugin artifact|status code 429([^[:alnum:]_]|$)' "$build_log"; then
-                exit "${build_result[0]}"
-              fi
-              delay=$((attempt * 60))
-              printf 'Gradle 依赖下载失败，%s 秒后重试（%s/3）\n' "$delay" "$attempt" >&2
-              sleep "$delay"
-            done
-            destination="dist/flutter_debug/android-apk-$abi"
-            mkdir -p "$destination"
-            cp -RP apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk "$destination/app-debug.apk"
-            bash ./scripts/release/verify-flutter-artifact.sh android-apk "$destination/app-debug.apk" "$abi"
-            python3 scripts/release/build_record.py \
-              --output "$RUNNER_TEMP/ubaa-build-record-$abi" \
-              --artifact "$destination/app-debug.apk" --platform android-apk
-            printf '::endgroup::\n'
-          done
-
-      - name: 保存 Android arm64-v8a 构建记录
-        if: matrix.platform == 'android-apk'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ubaa-android-apk-arm64-v8a-build-record-${{ github.run_id }}
-          path: ${{ runner.temp }}/ubaa-build-record-arm64-v8a
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 保存 Android arm64-v8a APK
-        if: matrix.platform == 'android-apk'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ubaa-android-apk-arm64-v8a-debug-${{ github.run_id }}
-          path: dist/flutter_debug/android-apk-arm64-v8a/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 保存 Android armeabi-v7a 构建记录
-        if: matrix.platform == 'android-apk'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ubaa-android-apk-armeabi-v7a-build-record-${{ github.run_id }}
-          path: ${{ runner.temp }}/ubaa-build-record-armeabi-v7a
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 保存 Android armeabi-v7a APK
-        if: matrix.platform == 'android-apk'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ubaa-android-apk-armeabi-v7a-debug-${{ github.run_id }}
-          path: dist/flutter_debug/android-apk-armeabi-v7a/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 保存 Android x86_64 构建记录
-        if: matrix.platform == 'android-apk'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ubaa-android-apk-x86_64-build-record-${{ github.run_id }}
-          path: ${{ runner.temp }}/ubaa-build-record-x86_64
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 保存 Android x86_64 APK
-        if: matrix.platform == 'android-apk'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ubaa-android-apk-x86_64-debug-${{ github.run_id }}
-          path: dist/flutter_debug/android-apk-x86_64/app-debug.apk
           if-no-files-found: error
           retention-days: 14
