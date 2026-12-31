@@ -363,11 +363,31 @@ void main() {
 
       harness.notifier.value = AppUpdateUiSnapshot(
         stage: AppUpdateUiStage.readyToInstall,
-        update: update(),
+        update: premiumUpdates
+            ? const AppUpdateView(
+                status: AppUpdateStatus.updateAvailable,
+                latestVersion: '2.4.0+2400',
+                gateActive: false,
+                availableDismissed: false,
+              )
+            : update(),
         supportsDirectUpdate: true,
+        installNotice: '已打开系统安装程序，请按系统提示完成更新。',
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('update-ready-dialog')), findsOneWidget);
+      expect(find.text('已打开系统安装程序，请按系统提示完成更新。'), findsOneWidget);
+      if (premiumUpdates) {
+        expect(find.text('浏览器手动下载'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('update-dialog-install')),
+          findsOneWidget,
+        );
+      } else {
+        await tester.tap(find.text('浏览器手动下载'));
+        await tester.pump();
+        expect(harness.log, contains('open:$url'));
+      }
     });
 
     testWidgets('关于页展示检查更新状态并触发手动查更', (tester) async {

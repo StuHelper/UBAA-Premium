@@ -599,6 +599,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             : const YgdkReminderSettings(enabled: false),
         onOpenSchool: _openHomeNavigation,
         onChanged: _host.agenda.onChanged,
+        onSaveFile: _host.agenda.saveFile,
         systemCalendar: _host.agenda.systemCalendar,
         display: AgendaDisplayOptions(
           todoRequest: _agendaTodoRequest,
