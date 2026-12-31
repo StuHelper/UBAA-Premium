@@ -23,9 +23,10 @@ void main() {
   for (final width in [402.0, 900.0]) {
     testWidgets('座位刷新同步重读楼馆和分区汇总且保留所选日期 $width', (tester) async {
       final backend = await _open(tester, width: width);
-      await _secondDay(tester);
+      await tapVisible(tester, _secondDay);
       final before = backend.trace.libraryReads.length;
       final selected = backend.trace.libraryReads.last as LibbookSeatsKey;
+      expect(selected.day, _defaultDays.last.day);
       backend.refreshedFree = 7;
       await tapVisible(tester, find.byTooltip('刷新当前查询'));
       expect(backend.trace.libraryReads.skip(before), [
@@ -118,7 +119,7 @@ void main() {
   testWidgets('正文切换日期自动取同日时段且准备保留完整canonical目标', (tester) async {
     final backend = await _open(tester);
     final before = backend.trace.libraryReads.length;
-    await _secondDay(tester);
+    await tapVisible(tester, _secondDay);
     expect(backend.trace.libraryReads, hasLength(before + 1));
     final query = backend.trace.libraryReads.last as LibbookSeatsKey;
     expect(query.day, '2026-09-05');
@@ -168,7 +169,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, 'A1'));
     expect(find.text('已选座位：A1'), findsOneWidget);
     await _dismissSeatSheet(tester);
-    await tapVisible(tester, _choice('时段', '次日时段 14:00–16:00'));
+    await tapVisible(tester, _choice('时段', find.text('次日时段 14:00–16:00')));
     expect(
       (backend.trace.libraryReads.last as LibbookSeatsKey).segment,
       'second-slot',
@@ -209,11 +210,11 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, 'A1'));
     expect(find.text('已选座位：A1'), findsOneWidget);
     await _dismissSeatSheet(tester);
-    await tester.ensureVisible(_choice('日期', '9月5日'));
+    await tester.ensureVisible(_secondDay);
     await tester.pumpAndSettle();
     final gate = Completer<void>();
     backend.trace.pending = gate;
-    await tester.tap(_choice('日期', '9月5日'));
+    await tester.tap(_secondDay);
     await tester.pump();
     expect(find.text('已选座位：A1'), findsNothing);
     await tester.tap(find.byTooltip('返回'));
@@ -264,7 +265,7 @@ void main() {
   testWidgets('座位失败显示重试并保留同一日期时段', (tester) async {
     final backend = await _open(tester);
     backend.trace.failNext = true;
-    await _secondDay(tester);
+    await tapVisible(tester, _secondDay);
     final requested = backend.trace.libraryReads.last;
     expect(find.text('重试'), findsOneWidget);
     await tapVisible(tester, find.text('重试'));
@@ -274,9 +275,8 @@ void main() {
   });
 }
 
-Future<void> _secondDay(WidgetTester tester) async {
-  await tapVisible(tester, _choice('日期', '9月5日'));
-}
+// 跨年时日期标签会带上年份，查询日期仍按完整的 ISO 日期校验。
+Finder get _secondDay => _choice('日期', find.textContaining('9月5日'));
 
 Future<void> _dismissSeatSheet(WidgetTester tester) async {
   final barrier = tester.getTopLeft(find.byType(ModalBarrier).last);
@@ -284,9 +284,9 @@ Future<void> _dismissSeatSheet(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Finder _choice(String group, String text) => find.descendant(
+Finder _choice(String group, Finder label) => find.descendant(
   of: find.byKey(ValueKey('libbook-choice-$group')),
-  matching: find.widgetWithText(ChoiceChip, text),
+  matching: label,
 );
 
 final class _SeatSchedule {
